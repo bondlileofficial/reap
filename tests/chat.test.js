@@ -6,6 +6,8 @@ import { PGlite } from '@electric-sql/pglite'
 const agent = '00000000-0000-0000-0000-000000000001'
 const alice = '00000000-0000-0000-0000-000000000002'
 const bob = '00000000-0000-0000-0000-000000000003'
+const charlie = '00000000-0000-0000-0000-000000000004'
+const temporaryUser = '00000000-0000-0000-0000-000000000005'
 const attachment = '10000000-0000-0000-0000-000000000001'
 const agentAttachment = '10000000-0000-0000-0000-000000000002'
 const communityAttachment = '10000000-0000-0000-0000-000000000003'
@@ -112,6 +114,39 @@ test('support and community chats enforce membership, privacy and attachment acc
     assert.ok(secondPage.rows.every((row) => !firstPageIds.has(row.id)))
     const permissions = await db.query(`select has_function_privilege('anon', 'public.get_chat_messages(text,uuid,timestamp with time zone,uuid)', 'execute') as anon_allowed`)
     assert.equal(permissions.rows[0].anon_allowed, false)
+
+    await db.exec(`
+      reset role;
+      create table public.ledger_entries (id uuid primary key default gen_random_uuid(), user_id uuid, entry_type text, status text, amount_usd numeric);
+      create table public.deposit_requests (id uuid primary key default gen_random_uuid(), user_id uuid, status text, amount_usd numeric);
+      create table public.withdrawal_requests (id uuid primary key default gen_random_uuid(), user_id uuid, status text, amount_usd numeric);
+    `)
+    await db.exec(await readFile(new URL('../supabase/migrations/202611300003_notifications.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202611300005_automatic_community_membership.sql', import.meta.url), 'utf8'))
+    const enrolled = await db.query(`select user_id from public.chat_community_members order by user_id`)
+    assert.deepEqual(enrolled.rows.map((row) => row.user_id), [agent, alice, bob])
+    await db.query(`insert into auth.users values ($1, 'charlie@example.test'), ($2, 'temporary@example.test')`, [charlie, temporaryUser])
+    await db.query(`insert into public.profiles values ($1, 'Charlie')`, [charlie])
+    assert.equal((await db.query(`select count(*)::int as count from public.chat_community_members`)).rows[0].count, 5)
+    await db.query(`delete from auth.users where id = $1`, [temporaryUser])
+    assert.equal((await db.query(`select count(*)::int as count from public.chat_community_members where user_id = $1`, [temporaryUser])).rows[0].count, 0)
+    await db.exec(`set role authenticated`)
+    await asUser(bob)
+    assert.equal((await db.query(`select is_community_member from public.get_chat_access()`)).rows[0].is_community_member, true)
+    assert.equal((await db.query(`select public.can_read_chat_attachment($1) as allowed`, [communityAttachment])).rows[0].allowed, true)
+    await db.query(`select public.send_chat_message('community', null, 'Hello everyone', null, null)`)
+    await assert.rejects(db.query(`select * from public.get_chat_messages('support', $1)`, [alice]), /cannot access/)
+    await asUser(charlie)
+    assert.equal((await db.query(`select is_community_member from public.get_chat_access()`)).rows[0].is_community_member, true)
+    assert.ok((await db.query(`select body from public.get_chat_messages('community', null)`)).rows.some((row) => row.body === 'Hello everyone'))
+    assert.equal((await db.query(`select count(*)::int as count from public.notifications where kind = 'community_message'`)).rows[0].count, 1)
+    await asUser(alice)
+    assert.equal((await db.query(`select count(*)::int as count from public.notifications where kind = 'community_message'`)).rows[0].count, 1)
+    await asUser(bob)
+    assert.equal((await db.query(`select count(*)::int as count from public.notifications where kind = 'community_message'`)).rows[0].count, 0)
+    await asUser(agent)
+    assert.equal((await db.query(`select count(*)::int as count from public.notifications where kind = 'community_message'`)).rows[0].count, 1)
+    assert.equal((await db.query(`select has_function_privilege('authenticated', 'public.add_new_user_to_chat_community()', 'execute') as allowed`)).rows[0].allowed, false)
   } finally {
     await db.close()
   }

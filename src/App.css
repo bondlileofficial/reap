@@ -300,21 +300,18 @@
   text-decoration: underline;
 }
 
-.chat-compose,
-.chat-add-member {
+.chat-compose {
   display: grid;
   gap: 8px;
 }
 
-.chat-compose label,
-.chat-add-member label {
+.chat-compose label {
   color: var(--forest);
   font-size: 12px;
   font-weight: 700;
 }
 
-.chat-compose textarea,
-.chat-add-member input {
+.chat-compose textarea {
   width: 100%;
   padding: 10px;
   border: 1px solid var(--line);
@@ -322,8 +319,7 @@
   font: inherit;
 }
 
-.chat-compose button,
-.chat-add-member button {
+.chat-compose button {
   justify-self: start;
 }
 

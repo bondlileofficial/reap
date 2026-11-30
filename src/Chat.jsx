@@ -20,12 +20,9 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const [attachmentUrls, setAttachmentUrls] = useState({})
   const [body, setBody] = useState('')
   const [file, setFile] = useState(null)
-  const [memberEmail, setMemberEmail] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [memberBusy, setMemberBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const fileInput = useRef(null)
   const messageRequest = useRef(0)
   const messagesRef = useRef([])
@@ -168,7 +165,6 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   async function sendMessage(event) {
     event.preventDefault()
     setError('')
-    setNotice('')
     if (!body.trim() && !file) {
       setError('Enter a message or attach a file.')
       return
@@ -223,24 +219,6 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     }
   }
 
-  async function addMember(event) {
-    event.preventDefault()
-    setError('')
-    setNotice('')
-    setMemberBusy(true)
-    try {
-      const { error: requestError } = await supabase.rpc('add_chat_community_member', { p_email: memberEmail })
-      if (requestError) throw requestError
-      setMemberEmail('')
-      setNotice('Community member added.')
-      await refreshAccess()
-    } catch (requestError) {
-      setError(errorMessage(requestError, 'Could not add the community member.'))
-    } finally {
-      setMemberBusy(false)
-    }
-  }
-
   if (!supabase || !userId) {
     return <p className="preview-modal-note">Sign in with a configured account to use chat.</p>
   }
@@ -259,7 +237,6 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
         ))}
       </div>
       {error && <p className="auth-error" role="alert">{error}</p>}
-      {notice && <p className="auth-notice" role="status">{notice}</p>}
       {loading && !access ? <p>Loading chat…</p> : access && (
         <div className="chat-layout">
           {access.is_agent && channel === 'support' && (
@@ -280,13 +257,9 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
           {access.is_agent && channel === 'community' && (
             <aside className="chat-list">
               <h2>Community members</h2>
-              <form className="chat-add-member" onSubmit={addMember}>
-                <label htmlFor="community-email">Add by account email</label>
-                <input id="community-email" type="email" value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} required />
-                <button className="secondary-button" type="submit" disabled={memberBusy}>{memberBusy ? 'Adding…' : 'Add member'}</button>
-              </form>
+              <p>All registered accounts join automatically.</p>
               {members.map((member) => <p key={member.user_id}><strong>{member.display_name || 'User'}</strong><br />{member.email}</p>)}
-              {members.length === 0 && <p>No members added yet.</p>}
+              {members.length === 0 && <p>No community members found.</p>}
             </aside>
           )}
           <div className="chat-conversation">
@@ -297,7 +270,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
             {!access.support_available && channel === 'support' ? (
               <p className="chat-empty">Support chat is not configured yet.</p>
             ) : channel === 'community' && !access.is_community_member ? (
-              <p className="chat-empty">You have not been added to the community yet. Contact support to request access.</p>
+              <p className="chat-empty">Community access is unavailable. Please contact support.</p>
             ) : channel === 'support' && access.is_agent && !customerId ? (
               <p className="chat-empty">Select a support conversation.</p>
             ) : (
