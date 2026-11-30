@@ -356,6 +356,9 @@ function App() {
   const [withdrawalRequests, setWithdrawalRequests] = useState([])
   const [withdrawalBusy, setWithdrawalBusy] = useState(false)
   const [withdrawalBalanceLoading, setWithdrawalBalanceLoading] = useState(false)
+  const [qualifyingReferralCount, setQualifyingReferralCount] = useState(null)
+  const [qualifyingReferralCountLoading, setQualifyingReferralCountLoading] = useState(false)
+  const [qualifyingReferralCountError, setQualifyingReferralCountError] = useState('')
   const [withdrawalError, setWithdrawalError] = useState('')
   const [withdrawalNotice, setWithdrawalNotice] = useState('')
   const [packagePurchaseBusy, setPackagePurchaseBusy] = useState(false)
@@ -416,6 +419,9 @@ function App() {
   const promotionCountdown = `${String(Math.floor(promotionSeconds / 3600)).padStart(2, '0')}:${String(Math.floor(promotionSeconds % 3600 / 60)).padStart(2, '0')}:${String(promotionSeconds % 60).padStart(2, '0')}`
   const isWithdrawalWindowOpen = siteTime.hour >= 9 && siteTime.hour < 16
   const userId = session?.user.id
+  const currentQualifyingReferralCount = qualifyingReferralCount?.userId === userId
+    ? qualifyingReferralCount.count
+    : null
   const canReviewTransactions = Boolean(userId && reviewRoleCheckedUserId === userId && transactionReviewerId === userId)
   const visibleReviewQueue = reviewQueueUserId === userId ? reviewQueue : []
 
@@ -464,6 +470,24 @@ function App() {
     return () => window.clearInterval(timer)
   }, [])
 
+  async function refreshQualifyingReferralCount() {
+    if (!supabase || !userId) {
+      throw new Error('Sign in before checking withdrawal referral eligibility.')
+    }
+
+    const requestedUserId = userId
+    const { data, error } = await supabase.rpc('get_my_qualifying_referral_count')
+    if (error) throw error
+
+    const count = Number(data)
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error('Could not verify your qualifying direct referrals.')
+    }
+
+    setQualifyingReferralCount({ userId: requestedUserId, count })
+    return count
+  }
+
   const openModal = (type) => {
     if (type === 'deposit') {
       setDepositNetwork('TRC20')
@@ -481,6 +505,14 @@ function App() {
       setWithdrawalAddress('')
       setWithdrawalError('')
       setWithdrawalNotice('')
+      setQualifyingReferralCount({ userId, count: null })
+      setQualifyingReferralCountError('')
+      setQualifyingReferralCountLoading(true)
+      refreshQualifyingReferralCount()
+        .catch((requestError) => {
+          setQualifyingReferralCountError(requestError instanceof Error ? requestError.message : 'Could not verify your qualifying direct referrals.')
+        })
+        .finally(() => setQualifyingReferralCountLoading(false))
       setWithdrawalBalanceLoading(true)
       refreshWalletRecords()
         .catch((requestError) => {
@@ -1276,6 +1308,14 @@ function App() {
         return
       }
 
+      setQualifyingReferralCountError('')
+      setQualifyingReferralCountLoading(true)
+      const activeReferralCount = await refreshQualifyingReferralCount()
+      if (activeReferralCount < 5) {
+        setWithdrawalError('You need 5 direct referrals with confirmed deposits totaling at least $5.00 each before withdrawing.')
+        return
+      }
+
       const { data, error } = await supabase.rpc('request_withdrawal', {
         p_amount_usd: amount,
         p_network: withdrawalNetwork,
@@ -1302,6 +1342,7 @@ function App() {
     } catch (requestError) {
       setWithdrawalError(requestError instanceof Error ? requestError.message : 'Could not submit the withdrawal request.')
     } finally {
+      setQualifyingReferralCountLoading(false)
       setWithdrawalBalanceLoading(false)
       setWithdrawalBusy(false)
     }
@@ -2162,6 +2203,12 @@ function App() {
                   <p className="preview-modal-note">Checking your latest available balance…</p>
                 ) : availableBalance < 5 ? (
                   <p className="preview-modal-note">Withdrawals start at $5.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
+                ) : qualifyingReferralCountError ? (
+                  <p className="auth-error" role="alert">Your withdrawal eligibility could not be verified: {qualifyingReferralCountError}</p>
+                ) : qualifyingReferralCountLoading || currentQualifyingReferralCount === null ? (
+                  <p className="preview-modal-note">Checking your qualifying direct referrals…</p>
+                ) : currentQualifyingReferralCount < 5 ? (
+                  <p className="preview-modal-note">Withdrawals require 5 direct referrals, each with confirmed deposits totaling at least $5.00. You currently have {currentQualifyingReferralCount} qualifying {currentQualifyingReferralCount === 1 ? 'referral' : 'referrals'}.</p>
                 ) : (
                   <form onSubmit={submitWithdrawal}>
                     <p className="withdrawal-available">Available to withdraw: <strong>${availableBalance.toFixed(2)}</strong></p>

@@ -25,6 +25,8 @@ The referral page displays a copyable invite URL; opening it takes a new visitor
 
 ## Security and next steps
 
+Withdrawals require five direct referrals, each with at least $5 in total confirmed deposits. Pending or rejected deposits and indirect referrals do not count. Apply migration [`202611300001_withdrawal_referral_requirement.sql`](./supabase/migrations/202611300001_withdrawal_referral_requirement.sql) before deploying the matching website.
+
 Row-level security restricts personal records to their owner. The browser can update only the signed-in user's profile name and phone number; email is managed by Supabase Auth and shown as read-only in Settings. Ledger, task completion, verified ad revenue, referral commission, deposit, and package writes are intentionally not available to the browser. Withdrawal requests are created through a database function that checks the authenticated user's confirmed balance, reserves pending requests, and records the fee and net payout; never expose a service-role key in React.
 
 Deposit requests require a screenshot (JPG, PNG, or WebP up to 5 MB), stored in the private `deposit-proofs` bucket. The admin-only **Review** page shows pending requests and uses short-lived signed links to display proofs. To grant access, first sign in to Reap with the operator's account, then run this once in the Supabase SQL Editor (replace the email):
