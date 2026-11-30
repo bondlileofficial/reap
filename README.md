@@ -27,6 +27,18 @@ The referral page displays a copyable invite URL; opening it takes a new visitor
 
 Withdrawals require five direct referrals, each with at least $5 in total confirmed deposits. Pending or rejected deposits and indirect referrals do not count. Apply migration [`202611300001_withdrawal_referral_requirement.sql`](./supabase/migrations/202611300001_withdrawal_referral_requirement.sql) before deploying the matching website.
 
+Support chat and the invitation-only community require [`202611300002_support_community_chat.sql`](./supabase/migrations/202611300002_support_community_chat.sql) and the [`chat-attachment-urls`](./supabase/functions/chat-attachment-urls/index.ts) Supabase Edge Function. Deploy the function with `supabase functions deploy chat-attachment-urls`; it uses the standard server-side Supabase URL, anon key and service-role key environment variables. Never expose the service-role key to the browser. After applying the migration, configure the single support agent in the Supabase SQL Editor using the exact email for the intended reviewer account; replace the placeholder locally and do not commit the email to the repository:
+
+```sql
+insert into public.chat_support_agent (user_id)
+select u.id
+from auth.users u
+join public.transaction_review_admins a on a.user_id = u.id
+where lower(u.email) = lower('reviewer@example.com');
+```
+
+Confirm that the statement inserted exactly one row. Until an agent is configured, support chat is unavailable. Only that account can read the support inbox and add community members by their account email. Other users see the agent as “Support,” not the agent's identity. Support conversations are private to the customer and agent; community messages are visible to all added members. Messages refresh while the chat page is open. Attachments are stored in a private bucket and limited to JPG, PNG, WebP or PDF files up to 5 MB; links expire and are refreshed while the page is open. Users should not share passwords or other sensitive information in chat.
+
 Row-level security restricts personal records to their owner. The browser can update only the signed-in user's profile name and phone number; email is managed by Supabase Auth and shown as read-only in Settings. Ledger, task completion, verified ad revenue, referral commission, deposit, and package writes are intentionally not available to the browser. Withdrawal requests are created through a database function that checks the authenticated user's confirmed balance, reserves pending requests, and records the fee and net payout; never expose a service-role key in React.
 
 Deposit requests require a screenshot (JPG, PNG, or WebP up to 5 MB), stored in the private `deposit-proofs` bucket. The admin-only **Review** page shows pending requests and uses short-lived signed links to display proofs. To grant access, first sign in to Reap with the operator's account, then run this once in the Supabase SQL Editor (replace the email):

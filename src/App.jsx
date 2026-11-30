@@ -7,6 +7,7 @@ import {
 } from './lib/supabase'
 import { getReferralCodeFromUrl, getReferralUrl } from './lib/referral'
 import { promotionRemaining, tasksAllowed } from './lib/promotion'
+import Chat from './Chat'
 import './App.css'
 
 const tronDepositAddress = 'TL2Lv1QKRgswFNLJ9km6HzHMr8WaSsH3ij'
@@ -419,7 +420,7 @@ function App() {
   const promotionCountdown = `${String(Math.floor(promotionSeconds / 3600)).padStart(2, '0')}:${String(Math.floor(promotionSeconds % 3600 / 60)).padStart(2, '0')}:${String(promotionSeconds % 60).padStart(2, '0')}`
   const isWithdrawalWindowOpen = siteTime.hour >= 9 && siteTime.hour < 16
   const userId = session?.user.id
-  const currentQualifyingReferralCount = qualifyingReferralCount?.userId === userId
+  const currentQualifyingReferralCount = qualifyingReferralCount && qualifyingReferralCount.userId === userId
     ? qualifyingReferralCount.count
     : null
   const canReviewTransactions = Boolean(userId && reviewRoleCheckedUserId === userId && transactionReviewerId === userId)
@@ -1606,10 +1607,11 @@ function App() {
             ['Packages', 'package'],
             ['Activity', 'activity'],
             ['Referrals', 'user'],
+            ['Support chat', 'support'],
             ['Settings', 'settings'],
             ...(canReviewTransactions ? [['Review', 'activity']] : []),
           ].map(([label, icon]) => (
-            <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(label)} aria-current={active === label ? 'page' : undefined}>
+            <button key={label} className={active === label ? 'nav-item active' : 'nav-item'} onClick={() => setActive(label)} aria-label={label} aria-current={active === label ? 'page' : undefined}>
               <Icon name={icon} />
               <span>{label}</span>
             </button>
@@ -1617,7 +1619,7 @@ function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="nav-item"><Icon name="support" /><span>Help center</span></button>
+          <button className="nav-item" onClick={() => setActive('Support chat')} aria-label="Help center"><Icon name="support" /><span>Help center</span></button>
           {isSupabaseConfigured
             ? <button className="nav-item" onClick={handleSignOut}><Icon name="user" /><span>Sign out</span></button>
             : <div className="nav-item preview-label"><Icon name="user" /><span>Preview mode</span></div>}
@@ -1730,7 +1732,9 @@ function App() {
 
         {active !== 'Overview' && (
           <section className="placeholder-panel">
-            {active === 'Tasks' ? (
+            {active === 'Support chat' ? (
+              <Chat key={userId} userId={userId} />
+            ) : active === 'Tasks' ? (
               <section className="tasks-page">
                 <div className="review-page-heading">
                   <div>
