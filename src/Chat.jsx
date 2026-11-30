@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { receiptPresentation } from './lib/chatReceipts'
 
 const attachmentTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const maxAttachmentBytes = 5 * 1024 * 1024
@@ -18,6 +19,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const [hasOlderMessages, setHasOlderMessages] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [attachmentUrls, setAttachmentUrls] = useState({})
+  const [receipts, setReceipts] = useState({})
   const [body, setBody] = useState('')
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -28,6 +30,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const messagesRef = useRef([])
   const messageList = useRef(null)
   const stickToBottom = useRef(true)
+  const seenMessages = useRef(new Set())
 
   const refreshAccess = useCallback(async () => {
     const { data, error: requestError } = await supabase.rpc('get_chat_access')
@@ -90,14 +93,18 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     messagesRef.current = rows
     setMessages(rows)
     setAttachmentUrls(Object.fromEntries(urls))
-    const incoming = rows.filter((message) => !message.is_mine)
-    for (let index = 0; index < incoming.length; index += 100) {
-      if (requestId !== messageRequest.current || document.visibilityState !== 'visible') break
-      const { data: markedCount, error: markError } = await supabase.rpc('mark_chat_notifications_read', {
-        p_message_ids: incoming.slice(index, index + 100).map((message) => message.id),
+    const receiptMessages = rows.filter((message) => currentAccess.is_agent || message.is_mine)
+    const statuses = []
+    for (let index = 0; index < receiptMessages.length; index += 100) {
+      const { data: statusRows, error: statusError } = await supabase.rpc('get_chat_receipt_status', {
+        p_message_ids: receiptMessages.slice(index, index + 100).map((message) => message.id),
       })
-      if (markError) throw markError
-      if (markedCount > 0) window.dispatchEvent(new Event('reap:notifications-changed'))
+      if (statusError) throw statusError
+      statuses.push(...statusRows)
+    }
+    if (requestId === messageRequest.current) {
+      const byId = new Map(statuses.map((item) => [item.message_id, item]))
+      setReceipts(Object.fromEntries(receiptMessages.map((message) => [message.id, byId.get(message.id) ?? null])))
     }
   }, [channel, customerId])
 
@@ -136,11 +143,55 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     }
   }, [messages])
 
+  useEffect(() => {
+    const container = messageList.current
+    if (!container) return undefined
+    if (!('IntersectionObserver' in window)) return undefined
+    let active = true
+    const seen = seenMessages.current
+    const observer = new IntersectionObserver((entries) => {
+      if (!active || document.visibilityState !== 'visible') return
+      const ids = entries.filter((entry) => entry.isIntersecting)
+        .map((entry) => entry.target.dataset.receiptId)
+        .filter((id) => id && !seen.has(id))
+      if (!ids.length) return
+      for (const id of ids) seen.add(id)
+      for (let index = 0; index < ids.length; index += 100) {
+        const batch = ids.slice(index, index + 100)
+        const failed = (requestError) => {
+          for (const id of batch) seen.delete(id)
+          if (active) setError(errorMessage(requestError, 'Could not update read receipts.'))
+        }
+        Promise.resolve(supabase.rpc('mark_chat_messages_seen', { p_message_ids: batch })).then(({ data, error: requestError }) => {
+          if (requestError) failed(requestError)
+          else if (data > 0) {
+            window.dispatchEvent(new Event('reap:notifications-changed'))
+          }
+        }, failed)
+      }
+    }, { root: container, threshold: 0.1 })
+    const observe = () => {
+      observer.disconnect()
+      if (document.visibilityState === 'visible') {
+        container.querySelectorAll('[data-receipt-id]').forEach((element) => observer.observe(element))
+      }
+    }
+    observe()
+    document.addEventListener('visibilitychange', observe)
+    return () => {
+      active = false
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', observe)
+    }
+  }, [messages])
+
   function resetConversation() {
     messageRequest.current++
     messagesRef.current = []
     setMessages([])
     setAttachmentUrls({})
+    setReceipts({})
+    seenMessages.current = new Set()
     setHasOlderMessages(false)
     setLoading(true)
     setBody('')
@@ -237,6 +288,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
         ))}
       </div>
       {error && <p className="auth-error" role="alert">{error}</p>}
+      {!('IntersectionObserver' in window) && <p className="auth-error" role="alert">Your browser cannot track message read receipts. Please update your browser.</p>}
       {loading && !access ? <p>Loading chat…</p> : access && (
         <div className="chat-layout">
           {access.is_agent && channel === 'support' && (
@@ -281,13 +333,29 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
                     stickToBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 60
                   }}>
                   {hasOlderMessages && <button className="secondary-button" type="button" onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? 'Loading…' : 'Load older messages'}</button>}
-                  {messages.map((message) => (
-                    <article key={message.id} className={message.is_mine ? 'chat-message mine' : 'chat-message'}>
+                  {messages.map((message) => {
+                    const indicator = receiptPresentation(receipts[message.id])
+                    return (
+                    <article key={message.id} data-receipt-id={message.is_mine ? undefined : message.id} className={message.is_mine ? 'chat-message mine' : 'chat-message'}>
                       <div className="chat-message-meta"><strong>{message.is_mine ? 'You' : message.sender_label}</strong><time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time></div>
                       {message.body && <p>{message.body}</p>}
                       {message.attachment_path && attachmentUrls[message.id] && <a href={attachmentUrls[message.id]} target="_blank" rel="noreferrer">{message.attachment_name}</a>}
+                      {message.is_mine && (
+                        <span className={`chat-receipt ${indicator.read ? 'read' : ''}`} role="img" aria-label={indicator.label} title={indicator.label}>
+                          {indicator.text}
+                        </span>
+                      )}
+                      {access.is_agent && receipts[message.id] && (
+                        <details className="chat-readers">
+                          <summary>Read by {receipts[message.id].read_count} of {receipts[message.id].recipient_count}</summary>
+                          {receipts[message.id].readers.length === 0 ? <p>No recipients have read this message yet.</p> : (
+                            <ul>{receipts[message.id].readers.map((reader, index) => <li key={`${reader.read_at}-${index}`}>{reader.name}{reader.email ? ` (${reader.email})` : ''}</li>)}</ul>
+                          )}
+                        </details>
+                      )}
                     </article>
-                  ))}
+                    )
+                  })}
                   {!loading && messages.length === 0 && <p className="chat-empty">No messages yet.</p>}
                 </div>
                 <form className="chat-compose" onSubmit={sendMessage}>

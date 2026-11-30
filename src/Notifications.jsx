@@ -40,6 +40,16 @@ export default function Notifications({ userId, onNavigate, icon }) {
       if (otherCount.error) throw otherCount.error
       if (messageCount.error) throw messageCount.error
       if (!mounted.current) return
+      const { data: deliveries, error: deliveryError } = await supabase.rpc('pending_chat_deliveries')
+      if (deliveryError) throw deliveryError
+      if (!mounted.current) return
+      if (deliveries.length > 0) {
+        const { error: ackError } = await supabase.rpc('acknowledge_chat_delivery', {
+          p_message_ids: deliveries.map((item) => item.message_id),
+        })
+        if (ackError) throw ackError
+        if (deliveries.length === 100) refreshPending.current = true
+      }
       const rows = list.data ?? []
       setError('')
       if (previous.current && typeof window.Notification === 'function' && window.Notification.permission === 'granted') {

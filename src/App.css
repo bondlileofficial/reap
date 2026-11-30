@@ -300,6 +300,34 @@
   text-decoration: underline;
 }
 
+.chat-receipt {
+  display: block;
+  margin-top: 6px;
+  color: #70776f;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.chat-receipt.read {
+  color: #1676c3;
+}
+
+.chat-readers {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.chat-readers summary {
+  cursor: pointer;
+}
+
+.chat-readers ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
 .chat-compose {
   display: grid;
   gap: 8px;
