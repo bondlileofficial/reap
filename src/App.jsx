@@ -9,6 +9,7 @@ import { getReferralCodeFromUrl, getReferralUrl } from './lib/referral'
 import { promotionRemaining, tasksAllowed } from './lib/promotion'
 import Chat from './Chat'
 import Notifications from './Notifications'
+import InstallApp from './InstallApp'
 import './App.css'
 
 const tronDepositAddress = 'TL2Lv1QKRgswFNLJ9km6HzHMr8WaSsH3ij'
@@ -1989,6 +1990,7 @@ function App() {
                         </button>
                       </form>
                     </div>
+                    <InstallApp />
                     <div className="settings-signout">
                       <div>
                         <h3>Sign out</h3>
@@ -1998,11 +2000,14 @@ function App() {
                     </div>
                   </>
                 ) : (
-                  <div className="empty-state settings-empty">
-                    <div className="empty-icon"><Icon name="user" size={28} /></div>
-                    <h2>Sign in to manage your account</h2>
-                    <p>Your profile settings are available after you connect and sign in.</p>
-                  </div>
+                  <>
+                    <div className="empty-state settings-empty">
+                      <div className="empty-icon"><Icon name="user" size={28} /></div>
+                      <h2>Sign in to manage your account</h2>
+                      <p>Your profile settings are available after you connect and sign in.</p>
+                    </div>
+                    <InstallApp />
+                  </>
                 )}
               </section>
             ) : active === 'Review' && canReviewTransactions ? (

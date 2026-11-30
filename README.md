@@ -14,6 +14,10 @@ Reap is a React app built with Vite and Supabase. Supabase Auth manages account 
 
 Without Supabase environment variables, the dashboard opens in preview mode so it can be explored without a database connection. Account features, referral data, and crypto actions remain unavailable in preview mode. Once configured, users can create accounts and sign in; the website enforces a five-minute maximum session and requires sign-in again if the site is closed for more than ten seconds. New users must enter a valid referral code or follow a `https://your-site/?ref=REFERRALCODE` link. Existing `https://your-site/REFERRALCODE` links also work. Email confirmation behavior is controlled in the Supabase Auth settings.
 
+## Install the Reap app
+
+The website can be installed as a progressive web app from Settings on supported browsers. Use **Install app** when offered, or the browser's install/Add to Home screen menu; on iPhone and iPad, open the site in Safari and use Share → Add to Home Screen. This is not an APK or an app-store download. Installation requires HTTPS (localhost also works for development), and support varies by browser. Reap requires an internet connection; the service worker only displays an offline message and does not cache account data or application assets. Existing sign-in time limits and browser-notification behavior still apply. The service worker is registered in production builds, not the Vite development server.
+
 ## Deploy to Netlify
 
 1. Push this project to a Git provider such as GitHub, GitLab, or Bitbucket.
