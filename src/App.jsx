@@ -10,6 +10,7 @@ import { promotionRemaining, tasksAllowed } from './lib/promotion'
 import Chat from './Chat'
 import Notifications from './Notifications'
 import InstallApp from './InstallApp'
+import { pictureUrls } from './lib/profilePictures'
 import './App.css'
 
 const tronDepositAddress = 'TL2Lv1QKRgswFNLJ9km6HzHMr8WaSsH3ij'
@@ -390,6 +391,11 @@ function App() {
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [profileNotice, setProfileNotice] = useState('')
+  const [profilePicture, setProfilePicture] = useState(null)
+  const [pictureBusy, setPictureBusy] = useState(false)
+  const [pictureError, setPictureError] = useState('')
+  const [pictureNotice, setPictureNotice] = useState('')
+  const [pictureVersion, setPictureVersion] = useState(0)
   const [passwordChangeBusy, setPasswordChangeBusy] = useState(false)
   const [passwordChangeError, setPasswordChangeError] = useState('')
   const [passwordChangeNotice, setPasswordChangeNotice] = useState('')
@@ -423,6 +429,7 @@ function App() {
   const promotionCountdown = `${String(Math.floor(promotionSeconds / 3600)).padStart(2, '0')}:${String(Math.floor(promotionSeconds % 3600 / 60)).padStart(2, '0')}:${String(promotionSeconds % 60).padStart(2, '0')}`
   const isWithdrawalWindowOpen = siteTime.hour >= 9 && siteTime.hour < 16
   const userId = session?.user.id
+  const profilePictureUrl = profilePicture?.userId === userId ? profilePicture.url : ''
   const currentQualifyingReferralCount = qualifyingReferralCount && qualifyingReferralCount.userId === userId
     ? qualifyingReferralCount.count
     : null
@@ -546,13 +553,77 @@ function App() {
     }
   }
 
+  useEffect(() => {
+      if (!supabase || !userId) return undefined
+      let active = true
+      async function refreshPicture() {
+        try {
+          const { data: path, error } = await supabase.rpc('get_my_profile_picture')
+          if (error) throw error
+          const urls = path ? await pictureUrls([path]) : {}
+          if (active) {
+            setProfilePicture({ userId, url: path ? urls[path] : '' })
+            setPictureError('')
+          }
+        } catch (requestError) {
+          if (active) setPictureError(requestError instanceof Error ? requestError.message : 'Could not load your profile picture.')
+        }
+      }
+      refreshPicture()
+      const timer = window.setInterval(refreshPicture, 90000)
+      return () => { active = false; window.clearInterval(timer) }
+  }, [userId, pictureVersion])
+
+  async function uploadProfilePicture(event) {
+      const input = event.currentTarget
+      const file = input.files?.[0]
+      input.value = ''
+      if (!file) return
+      setPictureError('')
+      setPictureNotice('')
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+        setPictureError('Choose a JPG, PNG or WebP image up to 5 MB.')
+        return
+      }
+      if (!userId) {
+        setPictureError('Sign in to update your picture.')
+        return
+      }
+      setPictureBusy(true)
+      const path = `${userId}/${crypto.randomUUID()}`
+      let uploaded = false
+      let saved = false
+      try {
+        const { error: uploadError } = await supabase.storage.from('profile-pictures').upload(path, file, { contentType: file.type })
+        if (uploadError) throw uploadError
+        uploaded = true
+        const { data: previousPath, error: saveError } = await supabase.rpc('set_profile_picture', { p_path: path })
+        if (saveError) throw saveError
+        saved = true
+        setPictureVersion((version) => version + 1)
+        setPictureNotice('Profile picture updated.')
+        if (previousPath && previousPath !== path) {
+          const { error: cleanupError } = await supabase.storage.from('profile-pictures').remove([previousPath])
+          if (cleanupError) throw new Error('Your picture was updated, but the previous picture could not be removed.')
+        }
+      } catch (requestError) {
+        let message = requestError instanceof Error ? requestError.message : 'Could not update your picture.'
+        if (uploaded && !saved) {
+          const { error: cleanupError } = await supabase.storage.from('profile-pictures').remove([path])
+          if (cleanupError) message += ' The uploaded file could not be removed; contact support.'
+        }
+        setPictureError(message)
+      } finally {
+        setPictureBusy(false)
+      }
+  }
+
   async function saveProfile(event) {
     event.preventDefault()
     if (!session?.user.id) {
       setProfileError('Sign in to update your account details.')
       return
     }
-
     const displayName = profileName.trim()
     const phoneNumber = profilePhone.trim()
     if (!displayName) {
@@ -1653,7 +1724,7 @@ function App() {
               }
             }} />
             <button className="avatar" aria-label="Open settings" onClick={() => setActive('Settings')}>
-              {(profile?.display_name || session?.user.email || 'U').trim().slice(0, 2).toUpperCase()}
+              {profilePictureUrl ? <img src={profilePictureUrl} alt="" /> : (profile?.display_name || session?.user.email || 'U').trim().slice(0, 2).toUpperCase()}
             </button>
           </div>
         </header>
@@ -1926,6 +1997,18 @@ function App() {
                 </div>
                 {isSupabaseConfigured && session?.user ? (
                   <>
+                    <div className="profile-picture-settings">
+                      <div className="profile-picture-preview">
+                        {profilePictureUrl ? <img src={profilePictureUrl} alt="Your profile" /> : <span>{(profile?.display_name || session.user.email || 'U').trim().slice(0, 2).toUpperCase()}</span>}
+                      </div>
+                      <label className="profile-picture-upload">
+                        {pictureBusy ? 'Uploading…' : 'Upload profile picture'}
+                        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={pictureBusy} onChange={uploadProfilePicture} />
+                      </label>
+                      <p className="preview-modal-note">JPG, PNG or WebP up to 5 MB. Pictures appear with community messages; the support reviewer’s picture stays private.</p>
+                      {pictureError && <p className="auth-error" role="alert">{pictureError}</p>}
+                      {pictureNotice && <p className="auth-notice" role="status">{pictureNotice}</p>}
+                    </div>
                     <form className="settings-form" onSubmit={saveProfile}>
                       <label>
                         Full name
@@ -2186,6 +2269,7 @@ function App() {
                     <span>USDT deposit address (TRC20)</span>
                     <code>{tronDepositAddress}</code>
                     <button className="secondary-button wide" type="button" onClick={copyDepositAddress}>
+                      <Icon name="copy" size={16} />
                       {addressCopied ? 'Address copied' : 'Copy deposit address'}
                     </button>
                     <p className="preview-modal-note">Send USDT on TRON (TRC20) only. Do not send other tokens.</p>

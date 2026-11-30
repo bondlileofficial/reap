@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { receiptPresentation } from './lib/chatReceipts'
+import { pictureUrls } from './lib/profilePictures'
 
 const attachmentTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const maxAttachmentBytes = 5 * 1024 * 1024
@@ -19,12 +20,14 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const [hasOlderMessages, setHasOlderMessages] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [attachmentUrls, setAttachmentUrls] = useState({})
+  const [communityPictures, setCommunityPictures] = useState({})
   const [receipts, setReceipts] = useState({})
   const [body, setBody] = useState('')
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pictureError, setPictureError] = useState('')
   const fileInput = useRef(null)
   const messageRequest = useRef(0)
   const messagesRef = useRef([])
@@ -93,6 +96,29 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     messagesRef.current = rows
     setMessages(rows)
     setAttachmentUrls(Object.fromEntries(urls))
+    if (channel === 'community') {
+      try {
+        const pictures = {}
+        for (let index = 0; index < rows.length; index += 100) {
+          const { data: paths, error: pictureError } = await supabase.rpc('get_community_picture_paths', {
+            p_message_ids: rows.slice(index, index + 100).map((message) => message.id),
+          })
+          if (pictureError) throw pictureError
+          const urlsByPath = await pictureUrls(paths.map((item) => item.object_path))
+          for (const item of paths) pictures[item.message_id] = urlsByPath[item.object_path]
+        }
+        if (requestId === messageRequest.current) {
+          setCommunityPictures(pictures)
+          setPictureError('')
+        }
+      } catch (pictureError) {
+        if (requestId === messageRequest.current) {
+          setCommunityPictures({})
+          setPictureError('')
+          setPictureError(errorMessage(pictureError, 'Could not load community pictures.'))
+        }
+      }
+    }
     const receiptMessages = rows.filter((message) => currentAccess.is_agent || message.is_mine)
     const statuses = []
     for (let index = 0; index < receiptMessages.length; index += 100) {
@@ -190,6 +216,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     messagesRef.current = []
     setMessages([])
     setAttachmentUrls({})
+    setCommunityPictures({})
     setReceipts({})
     seenMessages.current = new Set()
     setHasOlderMessages(false)
@@ -288,6 +315,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
         ))}
       </div>
       {error && <p className="auth-error" role="alert">{error}</p>}
+      {pictureError && <p className="auth-error" role="alert">{pictureError}</p>}
       {!('IntersectionObserver' in window) && <p className="auth-error" role="alert">Your browser cannot track message read receipts. Please update your browser.</p>}
       {loading && !access ? <p>Loading chat…</p> : access && (
         <div className="chat-layout">
@@ -337,7 +365,10 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
                     const indicator = receiptPresentation(receipts[message.id])
                     return (
                     <article key={message.id} data-receipt-id={message.is_mine ? undefined : message.id} className={message.is_mine ? 'chat-message mine' : 'chat-message'}>
-                      <div className="chat-message-meta"><strong>{message.is_mine ? 'You' : message.sender_label}</strong><time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time></div>
+                      <div className="chat-message-meta">
+                        {communityPictures[message.id] && <img className="chat-profile-picture" src={communityPictures[message.id]} alt="" />}
+                        <strong>{message.is_mine ? 'You' : message.sender_label}</strong><time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
+                      </div>
                       {message.body && <p>{message.body}</p>}
                       {message.attachment_path && attachmentUrls[message.id] && <a href={attachmentUrls[message.id]} target="_blank" rel="noreferrer">{message.attachment_name}</a>}
                       {message.is_mine && (
