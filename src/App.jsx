@@ -1738,6 +1738,8 @@ function App() {
               if (item.kind === 'support_message' || item.kind === 'community_message') {
                 setChatDestination({ channel: item.kind === 'support_message' ? 'support' : 'community', customerId: item.customer_id, id: item.id })
                 setActive('Support chat')
+              } else if (item.kind === 'watch_reminder') {
+                setActive('Tasks')
               } else {
                 setActive('Wallet')
               }

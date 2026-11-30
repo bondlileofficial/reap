@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
+import { deviceHasPushSubscription, disablePushNotifications, enablePushNotifications, pushSupported } from './lib/pushNotifications'
 
 function messageOf(error) {
   return typeof error?.message === 'string' ? error.message : 'Could not load notifications.'
@@ -12,9 +13,9 @@ export default function Notifications({ userId, onNavigate, icon }) {
   const [unreadMessages, setUnreadMessages] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [permission, setPermission] = useState(() => (
-    typeof window.Notification === 'function' ? window.Notification.permission : 'unsupported'
-  ))
+  const [pushNotice, setPushNotice] = useState('')
+  const pushEnabled = useRef(false)
+  const alertsDisabled = useRef(true)
   const previous = useRef(null)
   const inFlight = useRef(false)
   const refreshPending = useRef(false)
@@ -52,7 +53,7 @@ export default function Notifications({ userId, onNavigate, icon }) {
       }
       const rows = list.data ?? []
       setError('')
-      if (previous.current && typeof window.Notification === 'function' && window.Notification.permission === 'granted') {
+      if (!pushEnabled.current && !alertsDisabled.current && previous.current && typeof window.Notification === 'function' && window.Notification.permission === 'granted') {
         for (const item of rows) {
           if (!item.read_at && !previous.current.has(item.id)) {
             try {
@@ -101,14 +102,48 @@ export default function Notifications({ userId, onNavigate, icon }) {
     }
   }, [refresh])
 
-  async function enableBrowserNotifications() {
+  useEffect(() => {
+    let active = true
+    pushEnabled.current = false
+    alertsDisabled.current = true
+    previous.current = null
+    if (supabase && userId) {
+      Promise.resolve().then(async () => {
+        const disabled = localStorage.getItem(`reap.push-disabled:${userId}`) === 'true'
+        const enabled = await deviceHasPushSubscription()
+        if (active) {
+          alertsDisabled.current = disabled
+          pushEnabled.current = enabled
+        }
+      }).catch((requestError) => {
+        if (active) setError(messageOf(requestError))
+      })
+    }
+    return () => { active = false }
+  }, [userId])
+
+  async function changePushNotifications(enabled) {
     setError('')
+    setPushNotice('')
+    setBusy(true)
     try {
-      const result = await window.Notification.requestPermission()
-      setPermission(result)
-      if (result !== 'granted') setError('Browser notifications are not enabled. You can still use the in-app bell.')
+      if (enabled) {
+        await enablePushNotifications()
+        pushEnabled.current = true
+        localStorage.removeItem(`reap.push-disabled:${userId}`)
+        alertsDisabled.current = false
+        setPushNotice('Device notifications enabled. They can arrive even after you sign out.')
+      } else {
+        await disablePushNotifications()
+        pushEnabled.current = false
+        alertsDisabled.current = true
+        localStorage.setItem(`reap.push-disabled:${userId}`, 'true')
+        setPushNotice('Device notifications disabled on this device.')
+      }
     } catch (requestError) {
       setError(messageOf(requestError))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -162,9 +197,14 @@ export default function Notifications({ userId, onNavigate, icon }) {
             <button type="button" className="auth-link" onClick={() => setOpen(false)} aria-label="Close notifications">Close</button>
           </div>
           <p className="notification-note">{unreadMessages} unread {unreadMessages === 1 ? 'message' : 'messages'}; {unread - unreadMessages} other unread notifications.</p>
-          {permission === 'default' && <button className="secondary-button" type="button" onClick={enableBrowserNotifications}>Enable browser notifications</button>}
-          {permission === 'denied' && <p className="notification-note">Browser notifications are blocked in your browser settings.</p>}
-          {permission === 'unsupported' && <p className="notification-note">Browser notifications are unavailable; the in-app bell still works.</p>}
+          {pushSupported() ? (
+            <>
+              <p className="notification-note">Device notifications can arrive while Reap is closed and after you sign out. Enable them separately on each device.</p>
+              <button className="secondary-button" type="button" disabled={busy} onClick={() => changePushNotifications(true)}>Enable device notifications</button>
+              <button className="auth-link notification-mark-all" type="button" disabled={busy} onClick={() => changePushNotifications(false)}>Disable on this device</button>
+            </>
+          ) : <p className="notification-note">Device notifications are unavailable here. On iPhone or iPad, install Reap to your Home Screen first. The in-app bell still works.</p>}
+          {pushNotice && <p className="auth-notice" role="status">{pushNotice}</p>}
           {error && <p className="auth-error" role="alert">{error}</p>}
           {unread > 0 && <button type="button" className="auth-link notification-mark-all" disabled={busy} onClick={markAllRead}>Mark all as read</button>}
           <div className="notification-list">
