@@ -10,6 +10,7 @@ import { promotionRemaining, tasksAllowed } from './lib/promotion'
 import Chat from './Chat'
 import Notifications from './Notifications'
 import InstallApp from './InstallApp'
+import UploadedFileViewer from './UploadedFileViewer'
 import { pictureUrls } from './lib/profilePictures'
 import './App.css'
 
@@ -333,7 +334,7 @@ const Icon = ({ name, size = 20 }) => {
 }
 
 function App() {
-  const [active, setActive] = useState('Overview')
+  const [active, setActivePage] = useState('Overview')
   const [chatDestination, setChatDestination] = useState(null)
   const [today, setToday] = useState(getUtcDateKey)
   const [scheduleNow, setScheduleNow] = useState(() => new Date())
@@ -405,6 +406,7 @@ function App() {
   const [reviewQueue, setReviewQueue] = useState([])
   const [reviewQueueUserId, setReviewQueueUserId] = useState(null)
   const [reviewProofUrls, setReviewProofUrls] = useState({})
+  const [viewingProof, setViewingProof] = useState(null)
   const [reviewLoading, setReviewLoading] = useState(false)
   const [reviewBusyKey, setReviewBusyKey] = useState('')
   const [reviewError, setReviewError] = useState('')
@@ -429,12 +431,17 @@ function App() {
   const promotionCountdown = `${String(Math.floor(promotionSeconds / 3600)).padStart(2, '0')}:${String(Math.floor(promotionSeconds % 3600 / 60)).padStart(2, '0')}:${String(promotionSeconds % 60).padStart(2, '0')}`
   const isWithdrawalWindowOpen = siteTime.hour >= 9 && siteTime.hour < 16
   const userId = session?.user.id
-  const profilePictureUrl = profilePicture?.userId === userId ? profilePicture.url : ''
+  const profilePictureUrl = profilePicture && profilePicture.userId === userId ? profilePicture.url : ''
   const currentQualifyingReferralCount = qualifyingReferralCount && qualifyingReferralCount.userId === userId
     ? qualifyingReferralCount.count
     : null
   const canReviewTransactions = Boolean(userId && reviewRoleCheckedUserId === userId && transactionReviewerId === userId)
   const visibleReviewQueue = reviewQueueUserId === userId ? reviewQueue : []
+
+  function setActive(page) {
+    setViewingProof(null)
+    setActivePage(page)
+  }
 
   useEffect(() => {
     if (!watchTask || !videoPlaying || watchCompleted) return undefined
@@ -706,6 +713,7 @@ function App() {
       } catch (storageError) {
         message = `${message} ${storageError instanceof Error ? storageError.message : 'Session storage could not be cleared.'}`
       }
+      setViewingProof(null)
       setSession(null)
       setAuthError(message)
       setAuthLoading(false)
@@ -729,6 +737,7 @@ function App() {
       try {
         if (!nextSession) {
           localStorage.removeItem(authSessionStartedKey)
+          setViewingProof(null)
           setSession(null)
           setAuthError('')
           setAuthLoading(false)
@@ -2132,7 +2141,16 @@ function App() {
                           <td>
                             {request.request_type === 'deposit' ? (
                               request.proof_path && reviewProofUrls[request.id]
-                                ? <a href={reviewProofUrls[request.id]} target="_blank" rel="noreferrer"><img className="review-proof" src={reviewProofUrls[request.id]} alt="Uploaded deposit proof" /></a>
+                                ? <button className="review-proof-button" type="button" aria-label="View deposit proof" onClick={() => setViewingProof({
+                                  title: 'Deposit proof',
+                                  userId,
+                                  getUrl: async () => {
+                                    const { data, error } = await supabase.storage.from('deposit-proofs').createSignedUrl(request.proof_path, 120)
+                                    if (error) throw error
+                                    if (!data?.signedUrl) throw new Error('Could not verify proof link.')
+                                    return data.signedUrl
+                                  },
+                                })}><img className="review-proof" src={reviewProofUrls[request.id]} alt="" /></button>
                                 : <span className="review-secondary">No screenshot uploaded</span>
                             ) : (
                               <>
@@ -2373,6 +2391,7 @@ function App() {
           </section>
         </div>
       )}
+      {active === 'Review' && canReviewTransactions && viewingProof?.userId === userId && <UploadedFileViewer file={viewingProof} onClose={() => setViewingProof(null)} />}
     </div>
   )
 }

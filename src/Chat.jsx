@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { receiptPresentation } from './lib/chatReceipts'
 import { pictureUrls } from './lib/profilePictures'
+import UploadedFileViewer from './UploadedFileViewer'
 
 const attachmentTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 const maxAttachmentBytes = 5 * 1024 * 1024
@@ -19,7 +20,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const [messages, setMessages] = useState([])
   const [hasOlderMessages, setHasOlderMessages] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
-  const [attachmentUrls, setAttachmentUrls] = useState({})
+  const [viewingFile, setViewingFile] = useState(null)
   const [communityPictures, setCommunityPictures] = useState({})
   const [receipts, setReceipts] = useState({})
   const [body, setBody] = useState('')
@@ -60,7 +61,6 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
       || (channel === 'community' && !currentAccess.is_community_member)) {
       setMessages([])
       messagesRef.current = []
-      setAttachmentUrls({})
       return
     }
     const oldest = older ? messagesRef.current[0] : null
@@ -77,25 +77,9 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     const combined = older ? [...newRows, ...messagesRef.current] : [...messagesRef.current, ...newRows]
     const rows = Array.from(new Map(combined.map((message) => [message.id, message])).values())
       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
-    const attachments = rows.filter((message) => message.attachment_path)
-    const urls = []
-    for (let index = 0; index < attachments.length; index += 100) {
-      const batch = attachments.slice(index, index + 100)
-      const { data: links, error: linkError } = await supabase.functions.invoke('chat-attachment-urls', {
-        body: { paths: batch.map((message) => message.attachment_path) },
-      })
-      if (linkError) throw linkError
-      if (!Array.isArray(links?.urls) || links.urls.length !== batch.length
-        || links.urls.some((url) => typeof url !== 'string')) {
-        throw new Error('Could not verify attachment links.')
-      }
-      urls.push(...batch.map((message, itemIndex) => [message.id, links.urls[itemIndex]]))
-    }
-    if (requestId !== messageRequest.current) return
     if (older || messagesRef.current.length === 0) setHasOlderMessages(newRows.length === 100)
     messagesRef.current = rows
     setMessages(rows)
-    setAttachmentUrls(Object.fromEntries(urls))
     if (channel === 'community') {
       try {
         const pictures = {}
@@ -215,7 +199,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     messageRequest.current++
     messagesRef.current = []
     setMessages([])
-    setAttachmentUrls({})
+    setViewingFile(null)
     setCommunityPictures({})
     setReceipts({})
     seenMessages.current = new Set()
@@ -238,6 +222,22 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     } finally {
       setLoadingOlder(false)
     }
+  }
+
+  function openAttachment(message) {
+    setViewingFile({
+      title: message.attachment_name || 'Chat attachment',
+      getUrl: async () => {
+        const { data, error: linkError } = await supabase.functions.invoke('chat-attachment-urls', {
+          body: { paths: [message.attachment_path] },
+        })
+        if (linkError) throw linkError
+        if (!Array.isArray(data?.urls) || data.urls.length !== 1 || typeof data.urls[0] !== 'string') {
+          throw new Error('Could not verify attachment link.')
+        }
+        return data.urls[0]
+      },
+    })
   }
 
   async function sendMessage(event) {
@@ -370,7 +370,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
                         <strong>{message.is_mine ? 'You' : message.sender_label}</strong><time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
                       </div>
                       {message.body && <p>{message.body}</p>}
-                      {message.attachment_path && attachmentUrls[message.id] && <a href={attachmentUrls[message.id]} target="_blank" rel="noreferrer">{message.attachment_name}</a>}
+                      {message.attachment_path && <button className="chat-attachment" type="button" onClick={() => openAttachment(message)}>{message.attachment_name || 'View attachment'}</button>}
                       {message.is_mine && (
                         <span className={`chat-receipt ${indicator.read ? 'read' : ''}`} role="img" aria-label={indicator.label} title={indicator.label}>
                           {indicator.text}
@@ -401,6 +401,7 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
           </div>
         </div>
       )}
+      {viewingFile && <UploadedFileViewer file={viewingFile} onClose={() => setViewingFile(null)} />}
     </section>
   )
 }
