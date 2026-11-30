@@ -1,5 +1,5 @@
-export const promotionStart = Date.parse('2026-11-27T08:30:00+02:00')
-export const promotionEnd = Date.parse('2026-11-28T08:30:00+02:00')
+export const promotionStart = Date.parse('2026-11-30T10:30:00+02:00')
+export const promotionEnd = Date.parse('2026-12-03T10:30:00+02:00')
 
 export function promotionRemaining(now) {
   const time = now.getTime()

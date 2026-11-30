@@ -8,6 +8,7 @@ import {
 import { getReferralCodeFromUrl, getReferralUrl } from './lib/referral'
 import { promotionRemaining, tasksAllowed } from './lib/promotion'
 import Chat from './Chat'
+import Notifications from './Notifications'
 import './App.css'
 
 const tronDepositAddress = 'TL2Lv1QKRgswFNLJ9km6HzHMr8WaSsH3ij'
@@ -331,6 +332,7 @@ const Icon = ({ name, size = 20 }) => {
 
 function App() {
   const [active, setActive] = useState('Overview')
+  const [chatDestination, setChatDestination] = useState(null)
   const [today, setToday] = useState(getUtcDateKey)
   const [scheduleNow, setScheduleNow] = useState(() => new Date())
   const [promotionDismissed, setPromotionDismissed] = useState(false)
@@ -1641,7 +1643,14 @@ function App() {
             <h1>{active}</h1>
           </div>
           <div className="top-actions">
-            <button className="icon-button" aria-label="Notifications"><Icon name="bell" /><span className="notification-dot" /></button>
+            <Notifications key={userId} userId={userId} icon={<Icon name="bell" />} onNavigate={(item) => {
+              if (item.kind === 'support_message' || item.kind === 'community_message') {
+                setChatDestination({ channel: item.kind === 'support_message' ? 'support' : 'community', customerId: item.customer_id, id: item.id })
+                setActive('Support chat')
+              } else {
+                setActive('Wallet')
+              }
+            }} />
             <button className="avatar" aria-label="Open settings" onClick={() => setActive('Settings')}>
               {(profile?.display_name || session?.user.email || 'U').trim().slice(0, 2).toUpperCase()}
             </button>
@@ -1653,8 +1662,8 @@ function App() {
             {promotionSeconds > 0 && !promotionDismissed && (
               <section className="promotion-card" aria-label="Limited-time deposit bonus">
                 <button className="promotion-close" type="button" aria-label="Close deposit bonus advertisement" onClick={() => setPromotionDismissed(true)}>×</button>
-                <p className="promotion-label">24-hour offer</p>
-                <h2>Deposit $50 or more and get a 50% bonus</h2>
+                <p className="promotion-label">3-day offer</p>
+                <h2>Deposit and get a 25% bonus</h2>
                 <p>Submit your deposit before the countdown ends. Your bonus is credited when the deposit is approved.</p>
                 <p className="promotion-timer">Offer ends in <strong>{promotionCountdown}</strong> · Zimbabwe time</p>
                 <button className="primary-button" type="button" onClick={() => openModal('deposit')}>Deposit now</button>
@@ -1733,7 +1742,7 @@ function App() {
         {active !== 'Overview' && (
           <section className="placeholder-panel">
             {active === 'Support chat' ? (
-              <Chat key={userId} userId={userId} />
+              <Chat key={`${userId}-${chatDestination?.id ?? ''}`} userId={userId} initialChannel={chatDestination?.channel} initialCustomerId={chatDestination?.customerId} />
             ) : active === 'Tasks' ? (
               <section className="tasks-page">
                 <div className="review-page-heading">

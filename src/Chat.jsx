@@ -8,12 +8,12 @@ function errorMessage(error, fallback) {
   return typeof error?.message === 'string' ? error.message : fallback
 }
 
-export default function Chat({ userId }) {
+export default function Chat({ userId, initialChannel = 'support', initialCustomerId = null }) {
   const [access, setAccess] = useState(null)
-  const [channel, setChannel] = useState('support')
+  const [channel, setChannel] = useState(initialChannel)
   const [conversations, setConversations] = useState([])
   const [members, setMembers] = useState([])
-  const [customerId, setCustomerId] = useState(null)
+  const [customerId, setCustomerId] = useState(initialCustomerId)
   const [messages, setMessages] = useState([])
   const [hasOlderMessages, setHasOlderMessages] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -93,6 +93,15 @@ export default function Chat({ userId }) {
     messagesRef.current = rows
     setMessages(rows)
     setAttachmentUrls(Object.fromEntries(urls))
+    const incoming = rows.filter((message) => !message.is_mine)
+    for (let index = 0; index < incoming.length; index += 100) {
+      if (requestId !== messageRequest.current || document.visibilityState !== 'visible') break
+      const { data: markedCount, error: markError } = await supabase.rpc('mark_chat_notifications_read', {
+        p_message_ids: incoming.slice(index, index + 100).map((message) => message.id),
+      })
+      if (markError) throw markError
+      if (markedCount > 0) window.dispatchEvent(new Event('reap:notifications-changed'))
+    }
   }, [channel, customerId])
 
   useEffect(() => {
@@ -111,11 +120,16 @@ export default function Chat({ userId }) {
     }
     refresh()
     const timer = window.setInterval(refresh, 10000)
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
     const requestCounter = messageRequest
     return () => {
       active = false
       requestCounter.current++
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [refreshAccess, refreshMessages, userId])
 
