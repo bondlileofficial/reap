@@ -11,6 +11,7 @@ import Chat from './Chat'
 import Notifications from './Notifications'
 import InstallApp from './InstallApp'
 import UploadedFileViewer from './UploadedFileViewer'
+import { ActiveAds, ReviewerAds } from './ReviewerAds'
 import { pictureUrls } from './lib/profilePictures'
 import './App.css'
 
@@ -1772,6 +1773,7 @@ function App() {
                 <button className="primary-button" type="button" onClick={() => setActive('Referrals')}>Invite friends</button>
               </section>
             )}
+            {supabase && userId && <ActiveAds key={userId} onDeposit={() => openModal('deposit')} />}
             <section className="balance-card">
               <div className="balance-main">
                 <p>Total balance</p>
@@ -2126,6 +2128,7 @@ function App() {
               </section>
             ) : active === 'Review' && canReviewTransactions ? (
               <section className="review-page">
+                <ReviewerAds key={userId} />
                 <div className="review-page-heading">
                   <div>
                     <p className="eyebrow">Admin tools</p>

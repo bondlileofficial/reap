@@ -141,6 +141,61 @@
   line-height: 1.5;
 }
 
+.ad-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ad-manager {
+  margin-bottom: 28px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ad-form {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+  margin: 18px 0;
+}
+
+.ad-form label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.ad-form input, .ad-form select, .ad-form textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #9baa94;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.ad-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ad-manager .secondary-button {
+  color: #17372b;
+  background: #f1f4eb;
+  border-color: #9baa94;
+}
+
+.ad-list-item {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ad-list-item p {
+  margin: 6px 0;
+}
+
 .promotion-card .promotion-label {
   margin-bottom: 4px;
   font-size: 11px;
