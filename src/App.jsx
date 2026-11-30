@@ -339,6 +339,7 @@ function App() {
   const [today, setToday] = useState(getUtcDateKey)
   const [scheduleNow, setScheduleNow] = useState(() => new Date())
   const [promotionDismissed, setPromotionDismissed] = useState(false)
+  const [referralAdDismissed, setReferralAdDismissed] = useState(false)
   const [modal, setModal] = useState(null)
   const [watchTask, setWatchTask] = useState(null)
   const [watchedSeconds, setWatchedSeconds] = useState(0)
@@ -1507,6 +1508,15 @@ function App() {
         status: 'Earned',
         createdAt: entry.created_at,
       })),
+    ...ledgerEntries
+      .filter((entry) => entry.entry_type === 'adjustment' && entry.reference?.startsWith('weekly-referral-reward:'))
+      .map((entry) => ({
+        id: entry.reference,
+        type: 'Weekly referral reward',
+        amount: Number(entry.amount_usd),
+        status: 'Earned',
+        createdAt: entry.created_at,
+      })),
   ].sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt))
   const approvedToday = taskCompletions.filter((completion) => completion.status === 'approved').length
   const earningPackages = packages.filter((item) => (
@@ -1748,6 +1758,16 @@ function App() {
                 <p>Submit your deposit before the countdown ends. Your bonus is credited when the deposit is approved.</p>
                 <p className="promotion-timer">Offer ends in <strong>{promotionCountdown}</strong> · Zimbabwe time</p>
                 <button className="primary-button" type="button" onClick={() => openModal('deposit')}>Deposit now</button>
+              </section>
+            )}
+            {!referralAdDismissed && (
+              <section className="promotion-card referral-reward-ad" aria-label="Weekly referral rewards">
+                <button className="promotion-close" type="button" aria-label="Close weekly referral rewards advertisement" onClick={() => setReferralAdDismissed(true)}>×</button>
+                <p className="promotion-label">Weekly referral rewards</p>
+                <h2>Refer friends and earn every Friday</h2>
+                <p>Get $5 a week for 5 active direct referrals, $10 for 10, or $20 for 20 or more. Your highest tier is credited to your wallet once a week.</p>
+                <p>Each active referral must have at least $5 in confirmed deposits. Credits are scheduled for Fridays at 10:30 AM Zimbabwe time, starting 4 December 2026.</p>
+                <button className="primary-button" type="button" onClick={() => setActive('Referrals')}>Invite friends</button>
               </section>
             )}
             <section className="balance-card">
@@ -2014,7 +2034,7 @@ function App() {
                         {pictureBusy ? 'Uploading…' : 'Upload profile picture'}
                         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={pictureBusy} onChange={uploadProfilePicture} />
                       </label>
-                      <p className="preview-modal-note">JPG, PNG or WebP up to 5 MB. Pictures appear with community messages; the support reviewer’s picture stays private.</p>
+                      <p className="preview-modal-note">JPG, PNG or WebP up to 5 MB.</p>
                       {pictureError && <p className="auth-error" role="alert">{pictureError}</p>}
                       {pictureNotice && <p className="auth-notice" role="status">{pictureNotice}</p>}
                     </div>
