@@ -351,6 +351,9 @@ function App() {
   const videoElement = useRef(null)
   const taskCompletionInProgress = useRef(false)
   const [depositNetwork, setDepositNetwork] = useState('TRC20')
+  const [activeEcocashAccount, setActiveEcocashAccount] = useState(null)
+  const [ecocashAccountLoading, setEcocashAccountLoading] = useState(false)
+  const [ecocashAccountError, setEcocashAccountError] = useState('')
   const [addressCopied, setAddressCopied] = useState(false)
   const [depositAmount, setDepositAmount] = useState(String(plans[2].amount))
   const [depositProofFile, setDepositProofFile] = useState(null)
@@ -413,6 +416,11 @@ function App() {
   const [reviewBusyKey, setReviewBusyKey] = useState('')
   const [reviewError, setReviewError] = useState('')
   const [reviewNotice, setReviewNotice] = useState('')
+  const [ecocashManagement, setEcocashManagement] = useState({ deposit_accounts: [], withdrawal_agents: [] })
+  const [ecocashManagementLoading, setEcocashManagementLoading] = useState(false)
+  const [ecocashManagementError, setEcocashManagementError] = useState('')
+  const [ecocashManagementNotice, setEcocashManagementNotice] = useState('')
+  const [ecocashManagementBusyKey, setEcocashManagementBusyKey] = useState('')
   const [dataLoading, setDataLoading] = useState(isSupabaseConfigured)
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured)
@@ -511,6 +519,8 @@ function App() {
   const openModal = (type) => {
     if (type === 'deposit') {
       setDepositNetwork('TRC20')
+      setActiveEcocashAccount(null)
+      setEcocashAccountError('')
       setAddressCopied(false)
       setDepositAmount(String(selectedPlan.amount))
       setDepositProofFile(null)
@@ -518,6 +528,18 @@ function App() {
       setDepositBusy(false)
       setDepositNotice('')
       setDepositError('')
+      if (supabase && userId) {
+        setEcocashAccountLoading(true)
+        supabase.rpc('get_active_ecocash_deposit_account')
+          .then(({ data, error }) => {
+            if (error) throw error
+            setActiveEcocashAccount(Array.isArray(data) ? data[0] ?? null : data ?? null)
+          })
+          .catch((requestError) => {
+            setEcocashAccountError(requestError instanceof Error ? requestError.message : 'Could not load the active EcoCash account.')
+          })
+          .finally(() => setEcocashAccountLoading(false))
+      }
     }
     if (type === 'withdraw') {
       setWithdrawalAmount('')
@@ -1204,20 +1226,46 @@ function App() {
     }
   }, [canReviewTransactions, userId])
 
+  const loadEcocashManagement = useCallback(async () => {
+    if (!canReviewTransactions || !userId) return
+
+    setEcocashManagementLoading(true)
+    setEcocashManagementError('')
+    try {
+      const { data, error } = await supabase.rpc('get_ecocash_management')
+      if (error) throw error
+      setEcocashManagement(data && typeof data === 'object'
+        ? data
+        : { deposit_accounts: [], withdrawal_agents: [] })
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not load EcoCash settings.')
+    } finally {
+      setEcocashManagementLoading(false)
+    }
+  }, [canReviewTransactions, userId])
+
   useEffect(() => {
     if (!canReviewTransactions || active !== 'Review') return undefined
     let activeRequest = true
     const timer = window.setTimeout(() => {
       if (activeRequest) loadReviewQueue()
+      if (activeRequest) loadEcocashManagement()
     }, 0)
     return () => {
       activeRequest = false
       window.clearTimeout(timer)
     }
-  }, [active, canReviewTransactions, loadReviewQueue])
+  }, [active, canReviewTransactions, loadEcocashManagement, loadReviewQueue])
 
   async function reviewTransaction(request, decision) {
     const action = `${request.request_type}_${decision}`
+    if (request.request_type === 'withdrawal'
+      && request.network === 'ECOCASH'
+      && decision === 'approve'
+      && !request.assigned_agent_id) {
+      setReviewError('Assign a withdrawal agent before approving this EcoCash withdrawal.')
+      return
+    }
     const actionLabels = {
       deposit_approve: `Approve this $${Number(request.amount_usd).toFixed(2)} deposit and credit the user wallet?`,
       deposit_reject: 'Reject this deposit request?',
@@ -1273,6 +1321,128 @@ function App() {
     }
   }
 
+  async function copyEcocashNumber() {
+    if (!activeEcocashAccount?.phone_number) {
+      setDepositError('EcoCash deposits are not available right now.')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(activeEcocashAccount.phone_number)
+      setAddressCopied(true)
+      setDepositError('')
+      window.setTimeout(() => setAddressCopied(false), 2000)
+    } catch (copyError) {
+      setDepositError(copyError instanceof Error ? copyError.message : 'Could not copy the EcoCash number.')
+    }
+  }
+
+  async function saveEcocashAccount(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setEcocashManagementBusyKey('deposit:new')
+    setEcocashManagementError('')
+    setEcocashManagementNotice('')
+    try {
+      const { error } = await supabase.rpc('save_ecocash_deposit_account', {
+        p_account_id: null,
+        p_account_name: String(formData.get('account_name') || ''),
+        p_phone_number: String(formData.get('phone_number') || ''),
+        p_active: formData.get('active') === 'on',
+      })
+      if (error) throw error
+      form.reset()
+      setEcocashManagementNotice('EcoCash deposit account saved.')
+      await loadEcocashManagement()
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not save the EcoCash account.')
+    } finally {
+      setEcocashManagementBusyKey('')
+    }
+  }
+
+  async function setEcocashAccountActive(account, active) {
+    setEcocashManagementBusyKey(`deposit:${account.id}`)
+    setEcocashManagementError('')
+    try {
+      const { error } = await supabase.rpc('save_ecocash_deposit_account', {
+        p_account_id: account.id,
+        p_account_name: account.account_name,
+        p_phone_number: account.phone_number,
+        p_active: active,
+      })
+      if (error) throw error
+      await loadEcocashManagement()
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not update the EcoCash account.')
+    } finally {
+      setEcocashManagementBusyKey('')
+    }
+  }
+
+  async function saveWithdrawalAgent(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setEcocashManagementBusyKey('agent:new')
+    setEcocashManagementError('')
+    setEcocashManagementNotice('')
+    try {
+      const { error } = await supabase.rpc('save_withdrawal_agent', {
+        p_agent_id: null,
+        p_full_name: String(formData.get('full_name') || ''),
+        p_phone_number: String(formData.get('phone_number') || ''),
+        p_active: true,
+      })
+      if (error) throw error
+      form.reset()
+      setEcocashManagementNotice('Withdrawal agent registered.')
+      await loadEcocashManagement()
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not register the withdrawal agent.')
+    } finally {
+      setEcocashManagementBusyKey('')
+    }
+  }
+
+  async function setWithdrawalAgentActive(agent, active) {
+    setEcocashManagementBusyKey(`agent:${agent.id}`)
+    setEcocashManagementError('')
+    try {
+      const { error } = await supabase.rpc('save_withdrawal_agent', {
+        p_agent_id: agent.id,
+        p_full_name: agent.full_name,
+        p_phone_number: agent.phone_number,
+        p_active: active,
+      })
+      if (error) throw error
+      await loadEcocashManagement()
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not update the withdrawal agent.')
+    } finally {
+      setEcocashManagementBusyKey('')
+    }
+  }
+
+  async function assignWithdrawalAgent(request, agentId) {
+    if (!agentId) return
+    setReviewBusyKey(`${request.request_type}:${request.id}`)
+    setReviewError('')
+    try {
+      const { error } = await supabase.rpc('assign_withdrawal_agent', {
+        p_request_id: request.id,
+        p_agent_id: agentId,
+      })
+      if (error) throw error
+      setReviewNotice('Withdrawal agent assigned.')
+      await loadReviewQueue()
+    } catch (requestError) {
+      setReviewError(requestError instanceof Error ? requestError.message : 'Could not assign the withdrawal agent.')
+    } finally {
+      setReviewBusyKey('')
+    }
+  }
+
   async function syncTransactionToSheet(table, id) {
     const { data: { session: currentSession }, error } = await supabase.auth.getSession()
     if (error) throw error
@@ -1306,6 +1476,10 @@ function App() {
       setDepositError('Upload a screenshot of your completed transfer.')
       return
     }
+    if (depositNetwork === 'ECOCASH' && !activeEcocashAccount) {
+      setDepositError('EcoCash deposits are temporarily unavailable. Check again later.')
+      return
+    }
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(depositProofFile.type)) {
       setDepositError('Upload a JPG, PNG, or WebP screenshot.')
       return
@@ -1332,7 +1506,7 @@ function App() {
 
       const { data: requestId, error } = await supabase.rpc('request_deposit', {
         p_amount_usd: amount,
-        p_network: 'TRC20',
+        p_network: depositNetwork,
         p_provider_reference: null,
         p_proof_path: proofPath,
       })
@@ -2133,6 +2307,98 @@ function App() {
             ) : active === 'Review' && canReviewTransactions ? (
               <section className="review-page">
                 <ReviewerAds key={userId} />
+                <div className="ecocash-management">
+                  <div className="ecocash-management-heading">
+                    <div>
+                      <p className="eyebrow">EcoCash controls</p>
+                      <h2>Payment accounts and withdrawal agents</h2>
+                      <p>Only one deposit account can be active. Registered agents are for reviewer payouts and are never shown to users.</p>
+                    </div>
+                    <button className="secondary-button review-refresh" type="button" onClick={loadEcocashManagement} disabled={ecocashManagementLoading}>
+                      {ecocashManagementLoading ? 'Refreshing…' : 'Refresh EcoCash'}
+                    </button>
+                  </div>
+                  {ecocashManagementError && <p className="auth-error" role="alert">{ecocashManagementError}</p>}
+                  {ecocashManagementNotice && <p className="auth-notice" role="status">{ecocashManagementNotice}</p>}
+                  <div className="ecocash-management-grid">
+                    <section className="ecocash-panel">
+                      <h3>Deposit account</h3>
+                      <form className="ecocash-form" onSubmit={saveEcocashAccount}>
+                        <label>
+                          Account holder name
+                          <input name="account_name" type="text" minLength="2" maxLength="120" autoComplete="off" required />
+                        </label>
+                        <label>
+                          EcoCash number
+                          <input name="phone_number" type="tel" inputMode="tel" minLength="9" maxLength="20" placeholder="+263..." required />
+                        </label>
+                        <label className="ecocash-checkbox">
+                          <input name="active" type="checkbox" />
+                          <span>Make this the number shown to users now</span>
+                        </label>
+                        <button className="primary-button" type="submit" disabled={ecocashManagementBusyKey === 'deposit:new'}>
+                          {ecocashManagementBusyKey === 'deposit:new' ? 'Saving…' : 'Register account'}
+                        </button>
+                      </form>
+                      <div className="ecocash-records">
+                        {ecocashManagement.deposit_accounts.map((account) => (
+                          <article className={account.active ? 'ecocash-record active' : 'ecocash-record'} key={account.id}>
+                            <div>
+                              <strong>{account.account_name}</strong>
+                              <span>{account.phone_number}</span>
+                              <small>{account.active ? 'Active for deposits' : 'Inactive'}</small>
+                            </div>
+                            <button
+                              className="secondary-button"
+                              type="button"
+                              onClick={() => setEcocashAccountActive(account, !account.active)}
+                              disabled={ecocashManagementBusyKey === `deposit:${account.id}`}
+                            >
+                              {ecocashManagementBusyKey === `deposit:${account.id}` ? 'Saving…' : account.active ? 'Deactivate' : 'Set active'}
+                            </button>
+                          </article>
+                        ))}
+                        {!ecocashManagementLoading && ecocashManagement.deposit_accounts.length === 0 && <p className="preview-modal-note">No EcoCash deposit accounts registered.</p>}
+                      </div>
+                    </section>
+                    <section className="ecocash-panel">
+                      <h3>Withdrawal agents</h3>
+                      <form className="ecocash-form" onSubmit={saveWithdrawalAgent}>
+                        <label>
+                          Agent full name
+                          <input name="full_name" type="text" minLength="2" maxLength="120" autoComplete="name" required />
+                        </label>
+                        <label>
+                          Agent EcoCash number
+                          <input name="phone_number" type="tel" inputMode="tel" minLength="9" maxLength="20" placeholder="+263..." required />
+                        </label>
+                        <button className="primary-button" type="submit" disabled={ecocashManagementBusyKey === 'agent:new'}>
+                          {ecocashManagementBusyKey === 'agent:new' ? 'Saving…' : 'Register agent'}
+                        </button>
+                      </form>
+                      <div className="ecocash-records">
+                        {ecocashManagement.withdrawal_agents.map((agent) => (
+                          <article className={agent.active ? 'ecocash-record active' : 'ecocash-record'} key={agent.id}>
+                            <div>
+                              <strong>{agent.full_name}</strong>
+                              <span>{agent.phone_number}</span>
+                              <small>{agent.active ? 'Available for assignment' : 'Inactive'}</small>
+                            </div>
+                            <button
+                              className="secondary-button"
+                              type="button"
+                              onClick={() => setWithdrawalAgentActive(agent, !agent.active)}
+                              disabled={ecocashManagementBusyKey === `agent:${agent.id}`}
+                            >
+                              {ecocashManagementBusyKey === `agent:${agent.id}` ? 'Saving…' : agent.active ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </article>
+                        ))}
+                        {!ecocashManagementLoading && ecocashManagement.withdrawal_agents.length === 0 && <p className="preview-modal-note">No withdrawal agents registered.</p>}
+                      </div>
+                    </section>
+                  </div>
+                </div>
                 <div className="review-page-heading">
                   <div>
                     <p className="eyebrow">Admin tools</p>
@@ -2185,6 +2451,24 @@ function App() {
                               <>
                                 <span>{request.network}</span>
                                 <span className="review-secondary review-wallet-address">{request.destination_address}</span>
+                                {request.network === 'ECOCASH' && (
+                                  <label className="review-agent-select">
+                                    <span>Assigned agent</span>
+                                    <select
+                                      value={request.assigned_agent_id || ''}
+                                      onChange={(event) => assignWithdrawalAgent(request, event.target.value)}
+                                      disabled={reviewBusyKey === `${request.request_type}:${request.id}`}
+                                    >
+                                      <option value="">Select an agent</option>
+                                      {ecocashManagement.withdrawal_agents
+                                        .filter((agent) => agent.active)
+                                        .map((agent) => <option key={agent.id} value={agent.id}>{agent.full_name} · {agent.phone_number}</option>)}
+                                    </select>
+                                    {request.assigned_agent_name && (
+                                      <span className="review-secondary">Assigned to {request.assigned_agent_name} · {request.assigned_agent_phone}</span>
+                                    )}
+                                  </label>
+                                )}
                               </>
                             )}
                           </td>
@@ -2195,7 +2479,7 @@ function App() {
                                 type="button"
                                 className="review-approve"
                                 onClick={() => reviewTransaction(request, 'approve')}
-                                disabled={reviewLoading || reviewBusyKey === `${request.request_type}:${request.id}` || (request.request_type === 'deposit' && !request.proof_path)}
+                                disabled={reviewLoading || reviewBusyKey === `${request.request_type}:${request.id}` || (request.request_type === 'deposit' && !request.proof_path) || (request.request_type === 'withdrawal' && request.network === 'ECOCASH' && !request.assigned_agent_id)}
                               >
                                 {reviewBusyKey === `${request.request_type}:${request.id}` ? 'Working…' : request.request_type === 'withdrawal' ? 'Approve & mark paid' : 'Approve & credit'}
                               </button>
@@ -2301,26 +2585,48 @@ function App() {
             ) : modal === 'deposit' ? (
               <>
                 <p className="eyebrow">Add funds</p>
-                <h2 id="modal-title">Deposit crypto</h2>
+                <h2 id="modal-title">Deposit funds</h2>
                 <form onSubmit={submitDepositRequest}>
                   <label>Amount (USD)
                     <input type="number" min="5" step="0.01" value={depositAmount} onChange={(event) => setDepositAmount(event.target.value)} required />
                   </label>
-                  <label>Cryptocurrency
-                    <select value="USDT" disabled><option value="USDT">USDT</option></select>
+                  <label>Payment method
+                    <select value={depositNetwork} onChange={(event) => {
+                      setDepositNetwork(event.target.value)
+                      setAddressCopied(false)
+                    }}>
+                      <option value="TRC20">USDT · TRON (TRC20)</option>
+                      <option value="ECOCASH">EcoCash · USD</option>
+                    </select>
                   </label>
-                  <label>Network
-                    <select value={depositNetwork} disabled><option value="TRC20">TRON (TRC20)</option></select>
-                  </label>
-                  <div className="deposit-address">
-                    <span>USDT deposit address (TRC20)</span>
-                    <code>{tronDepositAddress}</code>
-                    <button className="secondary-button wide" type="button" onClick={copyDepositAddress}>
-                      <Icon name="copy" size={16} />
-                      {addressCopied ? 'Address copied' : 'Copy deposit address'}
-                    </button>
-                    <p className="preview-modal-note">Send USDT on TRON (TRC20) only. Do not send other tokens.</p>
-                  </div>
+                  {depositNetwork === 'TRC20' ? (
+                    <div className="deposit-address">
+                      <span>USDT deposit address (TRC20)</span>
+                      <code>{tronDepositAddress}</code>
+                      <button className="secondary-button wide" type="button" onClick={copyDepositAddress}>
+                        <Icon name="copy" size={16} />
+                        {addressCopied ? 'Address copied' : 'Copy deposit address'}
+                      </button>
+                      <p className="preview-modal-note">Send USDT on TRON (TRC20) only. Do not send other tokens.</p>
+                    </div>
+                  ) : ecocashAccountLoading ? (
+                    <p className="preview-modal-note">Loading the current EcoCash account…</p>
+                  ) : ecocashAccountError ? (
+                    <p className="auth-error" role="alert">{ecocashAccountError}</p>
+                  ) : activeEcocashAccount ? (
+                    <div className="deposit-address">
+                      <span>EcoCash deposit account</span>
+                      <strong>{activeEcocashAccount.account_name}</strong>
+                      <code>{activeEcocashAccount.phone_number}</code>
+                      <button className="secondary-button wide" type="button" onClick={copyEcocashNumber}>
+                        <Icon name="copy" size={16} />
+                        {addressCopied ? 'Number copied' : 'Copy EcoCash number'}
+                      </button>
+                      <p className="preview-modal-note">Pay exactly the USD amount entered above, keep the confirmation, and upload a screenshot below.</p>
+                    </div>
+                  ) : (
+                    <p className="auth-error" role="alert">No EcoCash deposit number is currently active. Contact support.</p>
+                  )}
                   <label>Transfer screenshot
                     <input
                       ref={depositProofInput}
@@ -2334,7 +2640,7 @@ function App() {
                   <p className="preview-modal-note">After you submit the request, its status will be waiting for approval.</p>
                   {depositError && <p className="auth-error" role="alert">{depositError}</p>}
                   {depositNotice && <p className="auth-notice" role="status">{depositNotice}</p>}
-                  <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || depositBusy}>
+                  <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || depositBusy || (depositNetwork === 'ECOCASH' && (!activeEcocashAccount || ecocashAccountLoading))}>
                     {depositBusy ? 'Submitting…' : 'Submit deposit request'}
                   </button>
                 </form>
@@ -2342,7 +2648,7 @@ function App() {
             ) : (
               <>
                 <p className="eyebrow">Cash out</p>
-                <h2 id="modal-title">Withdraw USDT</h2>
+                <h2 id="modal-title">Withdraw funds</h2>
                 <p className="preview-modal-note">Withdrawals can be submitted from 9:00 AM to 4:00 PM Africa/Kampala time.</p>
                 {withdrawalNotice && <p className="auth-notice" role="status">{withdrawalNotice}</p>}
                 {withdrawalError && <p className="auth-error" role="alert">{withdrawalError}</p>}
@@ -2398,14 +2704,17 @@ function App() {
                       <select value={withdrawalNetwork} onChange={(event) => setWithdrawalNetwork(event.target.value)}>
                         <option value="TRC20">TRON (TRC20)</option>
                         <option value="BEP20">BNB (BEP20)</option>
+                        <option value="ECOCASH">EcoCash</option>
                       </select>
                     </label>
-                    <label>USDT receiving wallet address
+                    <label>{withdrawalNetwork === 'ECOCASH' ? 'Your EcoCash number' : 'USDT receiving wallet address'}
                       <input
-                        type="text"
+                        type={withdrawalNetwork === 'ECOCASH' ? 'tel' : 'text'}
+                        inputMode={withdrawalNetwork === 'ECOCASH' ? 'tel' : undefined}
                         autoComplete="off"
-                        minLength="20"
-                        maxLength="128"
+                        minLength={withdrawalNetwork === 'ECOCASH' ? 9 : 20}
+                        maxLength={withdrawalNetwork === 'ECOCASH' ? 20 : 128}
+                        placeholder={withdrawalNetwork === 'ECOCASH' ? '+263...' : undefined}
                         value={withdrawalAddress}
                         onChange={(event) => setWithdrawalAddress(event.target.value)}
                         required
@@ -2414,9 +2723,9 @@ function App() {
                     <div className="withdrawal-summary">
                       <span>Withdrawal amount <strong>${Number(withdrawalAmount || 0).toFixed(2)}</strong></span>
                       <span>5% fee <strong>−${withdrawalFee.toFixed(2)}</strong></span>
-                      <span>Estimated payout <strong>${withdrawalPayout.toFixed(2)} USDT</strong></span>
+                      <span>Estimated payout <strong>${withdrawalPayout.toFixed(2)} {withdrawalNetwork === 'ECOCASH' ? 'USD via EcoCash' : 'USDT'}</strong></span>
                     </div>
-                    <p className="preview-modal-note">Minimum $5.00. The 5% fee is deducted from the requested amount. Requests are subject to review; payout is not automatic. Check the network and address carefully.</p>
+                    <p className="preview-modal-note">Minimum $5.00. The 5% fee is deducted from the requested amount. Requests are subject to review; payout is not automatic. {withdrawalNetwork === 'ECOCASH' ? 'A reviewer will assign a registered withdrawal agent to pay your EcoCash number.' : 'Check the network and wallet address carefully.'}</p>
                     <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || withdrawalBusy || withdrawalBalanceLoading || !isWithdrawalWindowOpen || Number(withdrawalAmount) < 5 || Number(withdrawalAmount) > availableBalance}>
                       {withdrawalBusy ? 'Submitting…' : isWithdrawalWindowOpen ? 'Submit withdrawal request' : 'Available 9:00 AM–4:00 PM EAT'}
                     </button>

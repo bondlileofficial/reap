@@ -1900,6 +1900,123 @@
   text-align: center;
 }
 
+.ecocash-management {
+  margin-bottom: 34px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ecocash-management-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+
+.ecocash-management-heading h2 {
+  margin: 0 0 7px;
+  font-family: "DM Sans", sans-serif;
+  font-size: 25px;
+}
+
+.ecocash-management-heading p:last-child {
+  max-width: 700px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ecocash-management-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ecocash-panel {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.ecocash-panel h3 {
+  margin: 0 0 16px;
+  font-family: "DM Sans", sans-serif;
+  font-size: 18px;
+}
+
+.ecocash-form {
+  display: grid;
+  gap: 12px;
+}
+
+.ecocash-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ecocash-checkbox input {
+  width: 16px;
+  height: 16px;
+}
+
+.ecocash-records {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.ecocash-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ecocash-record.active {
+  border-color: #8aaa68;
+  background: #f4f9ed;
+}
+
+.ecocash-record > div,
+.ecocash-record > div > span,
+.ecocash-record > div > small {
+  display: block;
+}
+
+.ecocash-record > div > span,
+.ecocash-record > div > small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.review-agent-select {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  min-width: 220px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.review-agent-select select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--forest);
+  font: inherit;
+}
+
 .review-footnote {
   margin: 0;
   color: #777d74;
@@ -1933,6 +2050,16 @@
 }
 
 @media (max-width: 760px) {
+  .ecocash-management-heading,
+  .ecocash-record {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ecocash-management-grid {
+    grid-template-columns: 1fr;
+  }
+
   .app-shell {
     display: block;
   }
