@@ -614,6 +614,11 @@
   font-size: 13px;
 }
 
+.balance-main > .balance-breakdown {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
 .balance-row {
   display: flex;
   align-items: baseline;

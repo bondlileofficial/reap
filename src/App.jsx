@@ -1776,10 +1776,14 @@ function App() {
             {supabase && userId && <ActiveAds key={userId} onDeposit={() => openModal('deposit')} />}
             <section className="balance-card">
               <div className="balance-main">
-                <p>Total balance</p>
+                <p>Available balance</p>
                 <div className="balance-row">
-                  <h2>${totalBalance.toFixed(2)}</h2>
+                  <h2>${availableBalance.toFixed(2)}</h2>
                 </div>
+                <p className="balance-breakdown">
+                  Total ${totalBalance.toFixed(2)}
+                  {reservedWithdrawals > 0 && <> · ${reservedWithdrawals.toFixed(2)} reserved for pending withdrawal{withdrawalRequests.length === 1 ? '' : 's'}</>}
+                </p>
                 <div className="balance-actions">
                   <button className="primary-button" onClick={() => openModal('deposit')}><Icon name="down" size={17} />Deposit</button>
                   <button className="secondary-button" onClick={() => openModal('withdraw')}><Icon name="up" size={17} />Withdraw</button>
@@ -2340,6 +2344,8 @@ function App() {
                 <p className="eyebrow">Cash out</p>
                 <h2 id="modal-title">Withdraw USDT</h2>
                 <p className="preview-modal-note">Withdrawals can be submitted from 9:00 AM to 4:00 PM Africa/Kampala time.</p>
+                {withdrawalNotice && <p className="auth-notice" role="status">{withdrawalNotice}</p>}
+                {withdrawalError && <p className="auth-error" role="alert">{withdrawalError}</p>}
                 {dataLoading ? (
                   <p className="preview-modal-note">Loading your available balance…</p>
                 ) : isSupabaseConfigured && databaseAvailableBalance === null ? (
@@ -2347,7 +2353,14 @@ function App() {
                 ) : withdrawalBalanceLoading ? (
                   <p className="preview-modal-note">Checking your latest available balance…</p>
                 ) : availableBalance < 5 ? (
-                  <p className="preview-modal-note">Withdrawals start at $5.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
+                  <div className="withdrawal-balance-explanation">
+                    <p className="preview-modal-note">Withdrawals start at $5.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
+                    {reservedWithdrawals > 0 && (
+                      <p className="preview-modal-note">
+                        Your ${reservedWithdrawals.toFixed(2)} is reserved while your pending withdrawal request{withdrawalRequests.length === 1 ? ' is' : 's are'} being reviewed. It will be released if a request is rejected.
+                      </p>
+                    )}
+                  </div>
                 ) : qualifyingReferralCountError ? (
                   <p className="auth-error" role="alert">Your withdrawal eligibility could not be verified: {qualifyingReferralCountError}</p>
                 ) : qualifyingReferralCountLoading || currentQualifyingReferralCount === null ? (
@@ -2404,8 +2417,6 @@ function App() {
                       <span>Estimated payout <strong>${withdrawalPayout.toFixed(2)} USDT</strong></span>
                     </div>
                     <p className="preview-modal-note">Minimum $5.00. The 5% fee is deducted from the requested amount. Requests are subject to review; payout is not automatic. Check the network and address carefully.</p>
-                    {withdrawalError && <p className="auth-error" role="alert">{withdrawalError}</p>}
-                    {withdrawalNotice && <p className="auth-notice" role="status">{withdrawalNotice}</p>}
                     <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || withdrawalBusy || withdrawalBalanceLoading || !isWithdrawalWindowOpen || Number(withdrawalAmount) < 5 || Number(withdrawalAmount) > availableBalance}>
                       {withdrawalBusy ? 'Submitting…' : isWithdrawalWindowOpen ? 'Submit withdrawal request' : 'Available 9:00 AM–4:00 PM EAT'}
                     </button>
