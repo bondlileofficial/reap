@@ -33,6 +33,12 @@ The website can be installed as a progressive web app from Settings on supported
 3. If enabling Supabase, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in **Site configuration → Environment variables**, then trigger a new deploy. These are public client values; do not set a service-role key.
 4. Attach `reapnow.online` to the existing Netlify project and wait for DNS propagation and a valid HTTPS certificate. Configure Supabase authentication URLs as described above; retain the Netlify URL to support existing links. Both domains use the same deployment and Supabase project.
 
+### Mobile-data DNS
+
+`reapnow.online` must have working IPv4 (`A`) and, if published, IPv6 (`AAAA`) routes. If testing shows IPv4 succeeds but IPv6 times out, remove or correct the apex and `www` `AAAA` records at the DNS provider and leave the IPv4 records in place. Confirm the result from multiple mobile carriers after DNS propagation. Do not replace this with a Netlify URL redirect until the primary domain DNS is reachable, because clients cannot follow a redirect from a server they cannot reach.
+
+Keep `https://reapnow.netlify.app/` as the backup URL. Add it to Supabase Auth's Site/Redirect URLs and share it temporarily if a carrier is blocking or cannot resolve the custom-domain TLD.
+
 The referral page displays a copyable invite URL; opening it takes a new visitor to signup with the referral code prefilled. A referred user's first approved deposit pays 10% to their direct referrer, 5% to the second-level referrer and 3% to the third-level referrer, credited once to each recipient's ledger on approval. The additional levels apply only to first deposits approved after migration 202611270002; previously confirmed deposits are not rewarded retroactively. No new ad-revenue commissions are awarded. Existing referral and ledger history is retained and included in displayed earnings; a user with an earlier confirmed deposit is not eligible on a later deposit. Names, emails and phone numbers of existing and new downliners are visible to their own uplines up to three levels, including members who previously opted out. The old sharing preference is retained for compatibility but no longer controls visibility. Missing phone numbers are shown as not provided.
 
 ## Security and next steps

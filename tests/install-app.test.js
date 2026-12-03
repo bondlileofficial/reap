@@ -74,6 +74,8 @@ test('service worker uses network responses and only shows offline fallback on n
   handlers.fetch({ request: { mode: 'navigate' }, respondWith: (value) => { response = value } })
   const result = await response
   assert.equal(result.status, 503)
-  assert.match(await result.text(), /Reap is offline/)
+  const body = await result.text()
+  assert.match(body, /mobile data/)
+  assert.match(body, /https:\/\/reapnow\.netlify\.app\//)
   assert.equal(result.headers.get('Cache-Control'), 'no-store')
 })

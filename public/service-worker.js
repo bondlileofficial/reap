@@ -9,7 +9,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.mode !== 'navigate') return
   event.respondWith(fetch(event.request).catch(() => new Response(
-    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reap - Offline</title><body style="font-family:sans-serif;padding:2rem;color:#17372b"><h1>Reap is offline</h1><p>Connect to the internet and try again. Your account, chat and transactions require a connection.</p></body></html>',
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reap - Connection problem</title><body style="font-family:sans-serif;padding:2rem;color:#17372b"><h1>Reap could not connect</h1><p>If you are using mobile data, your carrier may be having trouble reaching this address.</p><p><a href="https://reapnow.netlify.app/" style="display:inline-block;padding:.8rem 1rem;border-radius:.5rem;background:#17372b;color:#fff;text-decoration:none">Open Reap using the backup address</a></p><p><a href="./">Try again</a></p></body></html>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
   )))
 })
