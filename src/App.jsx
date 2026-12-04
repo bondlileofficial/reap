@@ -12,6 +12,7 @@ import Notifications from './Notifications'
 import InstallApp from './InstallApp'
 import UploadedFileViewer from './UploadedFileViewer'
 import { ActiveAds, ReviewerAds } from './ReviewerAds'
+import ReviewerPackages from './ReviewerPackages'
 import { pictureUrls } from './lib/profilePictures'
 import './App.css'
 
@@ -377,6 +378,7 @@ function App() {
   const [packagePurchaseError, setPackagePurchaseError] = useState('')
   const [packagePurchaseNotice, setPackagePurchaseNotice] = useState('')
   const [dbPlans, setDbPlans] = useState(plans)
+  const [packageRevision, setPackageRevision] = useState(0)
   const [selectedPlan, setSelectedPlan] = useState(plans[2])
   const [tasks, setTasks] = useState([])
   const [ledgerEntries, setLedgerEntries] = useState([])
@@ -933,6 +935,7 @@ function App() {
           .from('plans')
           .select('id, amount_usd, daily_task_limit, daily_reward_usd')
           .eq('active', true)
+          .eq('available_for_purchase', true)
           .order('amount_usd', { ascending: true }),
         supabase
           .from('tasks')
@@ -948,7 +951,7 @@ function App() {
 
         if (!activeRequest) return
 
-        if (!plansResult.error && plansResult.data?.length) {
+        if (!plansResult.error) {
           setDbPlans(plansResult.data.map((plan, index) => ({
             id: plan.id,
             amount: Number(plan.amount_usd),
@@ -1049,7 +1052,7 @@ function App() {
 
     loadDatabaseData()
     return () => { activeRequest = false }
-  }, [session?.user.id, today])
+  }, [session?.user.id, today, packageRevision])
 
   useEffect(() => {
     if (!userId) return undefined
@@ -2095,6 +2098,7 @@ function App() {
               </section>
             ) : active === 'Packages' ? (
               <div className="full-package-grid">
+                {!dbPlans.length && <p className="review-empty">No packages are available right now.</p>}
                 {dbPlans.map((plan) => (
                   <article className="package-card" style={{ '--plan-accent': plan.accent }} key={plan.amount}>
                     {plan.popular && <span className="popular">Popular</span>}
@@ -2306,6 +2310,7 @@ function App() {
               </section>
             ) : active === 'Review' && canReviewTransactions ? (
               <section className="review-page">
+                <ReviewerPackages onChange={() => setPackageRevision((revision) => revision + 1)} />
                 <ReviewerAds key={userId} />
                 <div className="ecocash-management">
                   <div className="ecocash-management-heading">
