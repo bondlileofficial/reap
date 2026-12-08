@@ -13,6 +13,7 @@ import InstallApp from './InstallApp'
 import UploadedFileViewer from './UploadedFileViewer'
 import { ActiveAds, ReviewerAds } from './ReviewerAds'
 import ReviewerPackages from './ReviewerPackages'
+import ReviewerReferrals from './ReviewerReferrals'
 import { pictureUrls } from './lib/profilePictures'
 import './App.css'
 
@@ -1695,6 +1696,15 @@ function App() {
         status: 'Earned',
         createdAt: entry.created_at,
       })),
+    ...ledgerEntries
+      .filter((entry) => entry.entry_type === 'adjustment' && entry.reference?.startsWith('reviewer-surprise:'))
+      .map((entry) => ({
+        id: entry.reference,
+        type: 'Surprise bonus',
+        amount: Number(entry.amount_usd),
+        status: 'Received',
+        createdAt: entry.created_at,
+      })),
   ].sort((first, second) => new Date(second.createdAt) - new Date(first.createdAt))
   const approvedToday = taskCompletions.filter((completion) => completion.status === 'approved').length
   const earningPackages = packages.filter((item) => (
@@ -2114,7 +2124,7 @@ function App() {
                   <div>
                     <p className="eyebrow">Your account</p>
                     <h2>Wallet activity</h2>
-                    <p>Approved and rejected deposits, plus earnings from completed video tasks.</p>
+                    <p>Deposits, task rewards, referral rewards, and surprise bonuses.</p>
                   </div>
                   <button
                     className="secondary-button review-refresh"
@@ -2310,6 +2320,7 @@ function App() {
               </section>
             ) : active === 'Review' && canReviewTransactions ? (
               <section className="review-page">
+                <ReviewerReferrals />
                 <ReviewerPackages onChange={() => setPackageRevision((revision) => revision + 1)} />
                 <ReviewerAds key={userId} />
                 <div className="ecocash-management">
