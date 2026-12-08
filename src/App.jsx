@@ -887,6 +887,40 @@ function App() {
   }, [session])
 
   useEffect(() => {
+    if (!userId) return undefined
+
+    let active = true
+    let checkInProgress = false
+
+    async function checkAccountStatus() {
+      if (checkInProgress) return
+      checkInProgress = true
+      try {
+        const { data, error } = await supabase.from('profiles')
+          .select('account_frozen')
+          .eq('id', userId)
+          .single()
+        if (!active || error || !data?.account_frozen) return
+
+        localStorage.removeItem(authSessionStartedKey)
+        await supabase.auth.signOut()
+        if (active) setAuthError('This account is frozen. Contact support for assistance.')
+      } catch (requestError) {
+        if (active) setAppError(requestError instanceof Error ? requestError.message : 'Could not verify account access.')
+      } finally {
+        checkInProgress = false
+      }
+    }
+
+    checkAccountStatus()
+    const timer = window.setInterval(checkAccountStatus, 10000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [userId])
+
+  useEffect(() => {
     if (!session?.user.id) return undefined
 
     let activeRequest = true

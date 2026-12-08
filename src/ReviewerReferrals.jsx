@@ -8,6 +8,7 @@ export default function ReviewerReferrals() {
   const [loading, setLoading] = useState(true)
   const [busyUserId, setBusyUserId] = useState('')
   const [bonusBusyUserId, setBonusBusyUserId] = useState('')
+  const [freezeBusyUserId, setFreezeBusyUserId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -28,7 +29,8 @@ export default function ReviewerReferrals() {
   }
 
   useEffect(() => {
-    loadUsers()
+    const timer = window.setTimeout(loadUsers, 0)
+    return () => window.clearTimeout(timer)
   }, [])
 
   async function reassign(user) {
@@ -73,6 +75,29 @@ export default function ReviewerReferrals() {
     }
   }
 
+  async function setAccountFrozen(user) {
+    const frozen = !user.account_frozen
+    const action = frozen ? 'freeze' : 'unfreeze'
+    if (!window.confirm(`${frozen ? 'Freeze' : 'Unfreeze'} ${user.display_name || user.email}'s account?`)) return
+
+    setFreezeBusyUserId(user.user_id)
+    setError('')
+    setNotice('')
+    try {
+      const { error: requestError } = await supabase.rpc('set_reviewer_account_frozen', {
+        p_user_id: user.user_id,
+        p_frozen: frozen,
+      })
+      if (requestError) throw requestError
+      setNotice(`Account ${frozen ? 'frozen' : 'unfrozen'} for ${user.display_name || user.email}.`)
+      await loadUsers()
+    } catch (requestError) {
+      setError(requestError.message || `Could not ${action} this account.`)
+    } finally {
+      setFreezeBusyUserId('')
+    }
+  }
+
   const normalizedSearch = search.trim().toLowerCase()
   const visibleUsers = users.filter((user) => [
     user.display_name,
@@ -110,9 +135,11 @@ export default function ReviewerReferrals() {
               <th>Contact</th>
               <th>Referral code</th>
               <th>Current referrer</th>
+              <th>Account</th>
               <th>Reassign to</th>
               <th>Action</th>
               <th>Wallet</th>
+              <th>Access</th>
             </tr>
           </thead>
           <tbody>
@@ -125,6 +152,7 @@ export default function ReviewerReferrals() {
                   <td>{user.phone_number || 'Not provided'}</td>
                   <td>{user.referral_code}</td>
                   <td>{user.referrer_name || (user.referred_by ? 'Name not provided' : 'No referrer')}<span className="review-secondary">{user.referrer_email || ''}</span></td>
+                  <td><span className={user.account_frozen ? 'review-type withdrawal' : 'review-type'}>{user.account_frozen ? 'Frozen' : 'Active'}</span></td>
                   <td>
                     <select
                       aria-label={`New referrer for ${user.display_name || user.email}`}
@@ -150,10 +178,15 @@ export default function ReviewerReferrals() {
                       {bonusBusyUserId === user.user_id ? 'Adding…' : 'Give $5 bonus'}
                     </button>
                   </td>
+                  <td>
+                    <button className="secondary-button" type="button" disabled={freezeBusyUserId === user.user_id || loading} onClick={() => setAccountFrozen(user)}>
+                      {freezeBusyUserId === user.user_id ? 'Saving…' : user.account_frozen ? 'Unfreeze' : 'Freeze'}
+                    </button>
+                  </td>
                 </tr>
               )
             })}
-            {!loading && visibleUsers.length === 0 && <tr><td colSpan="7" className="review-empty">{users.length ? 'No users match this search.' : 'No user accounts found.'}</td></tr>}
+            {!loading && visibleUsers.length === 0 && <tr><td colSpan="9" className="review-empty">{users.length ? 'No users match this search.' : 'No user accounts found.'}</td></tr>}
           </tbody>
         </table>
       </div>

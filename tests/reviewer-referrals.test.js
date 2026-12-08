@@ -10,13 +10,14 @@ test('reviewers can list users and safely reassign referral relationships', asyn
     await db.exec(`
       create role anon; create role authenticated;
       create schema auth;
-      create table auth.users (id uuid primary key, email text);
+      create table auth.users (id uuid primary key, email text, banned_until timestamptz);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
       create function public.is_transaction_reviewer() returns boolean language sql stable as $$ select coalesce(current_setting('test.reviewer', true) = 'yes', false) $$;
       create table public.profiles (
         id uuid primary key references auth.users(id), display_name text, phone_number text,
         referral_code text not null, referred_by uuid references public.profiles(id), created_at timestamptz default now()
       );
+      create table public.deposit_requests (user_id uuid references auth.users(id), amount_usd numeric(18,2), status text);
       create table public.ledger_entries (
         id uuid primary key, user_id uuid not null, entry_type text not null,
         amount_usd numeric(18, 6) not null, status text not null, reference text not null
@@ -38,12 +39,13 @@ test('reviewers can list users and safely reassign referral relationships', asyn
     `)
     await db.exec(await readFile(new URL('../supabase/migrations/202612080001_reviewer_referral_management.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202612080002_reviewer_surprise_credits.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202612080003_reviewer_qualification_and_account_freeze.sql', import.meta.url), 'utf8'))
 
     await assert.rejects(db.query('select * from public.list_reviewer_referral_users()'), /Reviewer access/)
     await assert.rejects(db.query('select public.reassign_user_referrer($1, $2)', [third, reviewer]), /Reviewer access/)
     await db.exec("select set_config('test.reviewer', 'yes', false)")
 
-    const listed = await db.query('select user_id, email, referrer_email from public.list_reviewer_referral_users()')
+    const listed = await db.query('select user_id, email, referrer_email, account_frozen from public.list_reviewer_referral_users()')
     assert.equal(listed.rows.length, 4)
     assert.equal(listed.rows.find((row) => row.user_id === second).referrer_email, 'first@example.test')
 
@@ -79,6 +81,24 @@ test('reviewers can list users and safely reassign referral relationships', asyn
       body: 'A reviewer added $5.00 to your wallet.',
     })
     assert.equal((await db.query("select has_function_privilege('anon', 'public.grant_reviewer_surprise_credit(uuid)', 'execute') as allowed")).rows[0].allowed, false)
+
+    await db.query('select public.grant_reviewer_surprise_credit($1)', [second])
+    await db.query('select set_config(\'test.uid\', $1, false)', [third])
+    assert.equal((await db.query('select public.get_my_qualifying_referral_count()::int as count')).rows[0].count, 1)
+
+    await db.query('select set_config(\'test.uid\', $1, false)', [reviewer])
+    await db.exec("select set_config('test.reviewer', 'no', false)")
+    await assert.rejects(db.query('select public.set_reviewer_account_frozen($1, true)', [third]), /Reviewer access/)
+    await db.exec("select set_config('test.reviewer', 'yes', false)")
+    await assert.rejects(db.query('select public.set_reviewer_account_frozen($1, true)', [reviewer]), /own account/)
+    await db.query("update auth.users set banned_until = '2030-01-01T00:00:00Z' where id = $1", [third])
+    await db.query('select public.set_reviewer_account_frozen($1, true)', [third])
+    assert.equal((await db.query('select account_frozen from public.profiles where id = $1', [third])).rows[0].account_frozen, true)
+    assert.ok(new Date((await db.query('select banned_until from auth.users where id = $1', [third])).rows[0].banned_until) > new Date())
+    await db.query('select public.set_reviewer_account_frozen($1, false)', [third])
+    assert.equal((await db.query('select account_frozen from public.profiles where id = $1', [third])).rows[0].account_frozen, false)
+    assert.equal((await db.query('select banned_until::text from auth.users where id = $1', [third])).rows[0].banned_until, '2030-01-01 00:00:00+00')
+    assert.deepEqual((await db.query('select is_frozen, reviewer_id from public.reviewer_account_freeze_changes where user_id = $1 order by changed_at', [third])).rows.map((row) => row.is_frozen), [true, false])
   } finally {
     await db.close()
   }
