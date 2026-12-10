@@ -2028,6 +2028,23 @@
   font-size: 12px;
 }
 
+.ecocash-record .secondary-button {
+  height: 36px;
+  background: #fff;
+  color: var(--forest);
+  border: 1px solid var(--border);
+}
+
+.ecocash-record .secondary-button.danger {
+  color: #b3261e;
+  border-color: #e3b5b1;
+}
+
+.ecocash-record-actions {
+  display: flex !important;
+  gap: 8px;
+}
+
 .review-agent-select {
   display: grid;
   gap: 5px;

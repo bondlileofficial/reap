@@ -69,6 +69,12 @@ const plans = [
   { amount: 200, daily: 30, tasks: 12, accent: '#c8caff' },
   { amount: 250, daily: 38, tasks: 15, accent: '#b9dfbd' },
   { amount: 500, daily: 20, tasks: 10, accent: '#cbd9ff' },
+  { amount: 800, daily: 32, tasks: 10, accent: '#d9efaf' },
+  { amount: 1000, daily: 40, tasks: 10, accent: '#ffd7a5' },
+  { amount: 1500, daily: 60, tasks: 10, accent: '#cbd9ff' },
+  { amount: 2000, daily: 80, tasks: 10, accent: '#d9b9ff' },
+  { amount: 2500, daily: 100, tasks: 10, accent: '#bde4d1' },
+  { amount: 5000, daily: 200, tasks: 10, accent: '#f1b9c8' },
 ]
 
 function AuthScreen({ message }) {
@@ -1462,17 +1468,34 @@ function App() {
     }
   }
 
+  async function removeWithdrawalAgent(agent) {
+    if (!window.confirm(`Remove ${agent.full_name}? Open withdrawals assigned to them will be unassigned.`)) return
+    setEcocashManagementBusyKey(`agent:${agent.id}`)
+    setEcocashManagementError('')
+    setEcocashManagementNotice('')
+    try {
+      const { data, error } = await supabase.rpc('delete_withdrawal_agent', { p_agent_id: agent.id })
+      if (error) throw error
+      setEcocashManagementNotice(data ? 'Withdrawal agent removed.' : 'Agent has past payouts, so it was deactivated instead.')
+      await loadEcocashManagement()
+      await loadReviewQueue()
+    } catch (requestError) {
+      setEcocashManagementError(requestError instanceof Error ? requestError.message : 'Could not remove the withdrawal agent.')
+    } finally {
+      setEcocashManagementBusyKey('')
+    }
+  }
+
   async function assignWithdrawalAgent(request, agentId) {
-    if (!agentId) return
     setReviewBusyKey(`${request.request_type}:${request.id}`)
     setReviewError('')
     try {
       const { error } = await supabase.rpc('assign_withdrawal_agent', {
         p_request_id: request.id,
-        p_agent_id: agentId,
+        p_agent_id: agentId || null,
       })
       if (error) throw error
-      setReviewNotice('Withdrawal agent assigned.')
+      setReviewNotice(agentId ? 'Withdrawal agent assigned.' : 'Withdrawal agent unassigned.')
       await loadReviewQueue()
     } catch (requestError) {
       setReviewError(requestError instanceof Error ? requestError.message : 'Could not assign the withdrawal agent.')
@@ -2434,14 +2457,24 @@ function App() {
                               <span>{agent.phone_number}</span>
                               <small>{agent.active ? 'Available for assignment' : 'Inactive'}</small>
                             </div>
-                            <button
-                              className="secondary-button"
-                              type="button"
-                              onClick={() => setWithdrawalAgentActive(agent, !agent.active)}
-                              disabled={ecocashManagementBusyKey === `agent:${agent.id}`}
-                            >
-                              {ecocashManagementBusyKey === `agent:${agent.id}` ? 'Saving…' : agent.active ? 'Deactivate' : 'Activate'}
-                            </button>
+                            <div className="ecocash-record-actions">
+                              <button
+                                className="secondary-button"
+                                type="button"
+                                onClick={() => setWithdrawalAgentActive(agent, !agent.active)}
+                                disabled={ecocashManagementBusyKey === `agent:${agent.id}`}
+                              >
+                                {ecocashManagementBusyKey === `agent:${agent.id}` ? 'Saving…' : agent.active ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                className="secondary-button danger"
+                                type="button"
+                                onClick={() => removeWithdrawalAgent(agent)}
+                                disabled={ecocashManagementBusyKey === `agent:${agent.id}`}
+                              >
+                                Remove
+                              </button>
+                            </div>
                           </article>
                         ))}
                         {!ecocashManagementLoading && ecocashManagement.withdrawal_agents.length === 0 && <p className="preview-modal-note">No withdrawal agents registered.</p>}
@@ -2507,9 +2540,10 @@ function App() {
                                     <select
                                       value={request.assigned_agent_id || ''}
                                       onChange={(event) => assignWithdrawalAgent(request, event.target.value)}
+                                      aria-label="Assigned agent"
                                       disabled={reviewBusyKey === `${request.request_type}:${request.id}`}
                                     >
-                                      <option value="">Select an agent</option>
+                                      <option value="">{request.assigned_agent_id ? 'Unassign agent' : 'Select an agent'}</option>
                                       {ecocashManagement.withdrawal_agents
                                         .filter((agent) => agent.active)
                                         .map((agent) => <option key={agent.id} value={agent.id}>{agent.full_name} · {agent.phone_number}</option>)}

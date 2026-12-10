@@ -3,6 +3,34 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { PGlite } from '@electric-sql/pglite'
 
+test('higher-value package migration adds tiers without changing existing packages', async () => {
+  const db = new PGlite()
+  try {
+    await db.exec(`
+      create table public.plans (amount_usd numeric(18,2) unique not null, daily_task_limit integer not null,
+        daily_reward_usd numeric(18,6), term_days integer not null, active boolean not null,
+        available_for_purchase boolean not null default true);
+      insert into public.plans values (800, 7, 9, 180, true, false);
+    `)
+    const migration = await readFile(new URL('../supabase/migrations/202612090001_higher_value_packages.sql', import.meta.url), 'utf8')
+    await db.exec(migration)
+    await db.exec(migration)
+    const { rows } = await db.query('select amount_usd::int as amount, daily_task_limit as tasks, daily_reward_usd::int as reward, term_days as term, available_for_purchase as available from public.plans order by amount_usd')
+    assert.deepEqual(rows, [
+      { amount: 800, tasks: 7, reward: 9, term: 180, available: false },
+      { amount: 1000, tasks: 10, reward: 40, term: 365, available: true },
+      { amount: 1500, tasks: 10, reward: 60, term: 365, available: true },
+      { amount: 2000, tasks: 10, reward: 80, term: 365, available: true },
+      { amount: 2500, tasks: 10, reward: 100, term: 365, available: true },
+      { amount: 5000, tasks: 10, reward: 200, term: 365, available: true },
+    ])
+    await db.exec('delete from public.plans where amount_usd = 800')
+    await db.exec(migration)
+    assert.deepEqual((await db.query('select daily_task_limit as tasks, daily_reward_usd::int as reward, term_days as term, available_for_purchase as available from public.plans where amount_usd = 800')).rows[0],
+      { tasks: 10, reward: 32, term: 365, available: true })
+  } finally { await db.close() }
+})
+
 test('reviewers manage package rewards and remove packages without disabling existing purchases', async () => {
   const db = new PGlite()
   try {
