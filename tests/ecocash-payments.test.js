@@ -53,7 +53,7 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
       create or replace function public.available_wallet_balance(uuid) returns numeric
       language sql stable as $$ select 100::numeric $$;
       create or replace function public.get_my_qualifying_referral_count() returns bigint
-      language sql stable as $$ select 5::bigint $$;
+      language sql stable as $$ select 0::bigint $$;
       insert into auth.users (id, email) values
         ('10000000-0000-0000-0000-000000000001', 'reviewer@example.test'),
         ('10000000-0000-0000-0000-000000000002', 'user@example.test');
@@ -66,6 +66,10 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
 
     await db.exec(await readFile(
       new URL('../supabase/migrations/202612030001_ecocash_payments.sql', import.meta.url),
+      'utf8',
+    ))
+    await db.exec(await readFile(
+      new URL('../supabase/migrations/202612280001_remove_withdrawal_referral_requirement.sql', import.meta.url),
       'utf8',
     ))
 
@@ -117,6 +121,14 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
     const withdrawal = await db.query(`
       select public.request_withdrawal(10, 'ECOCASH', '077 400 0000') as id
     `)
+    await assert.rejects(
+      db.query(`select public.request_withdrawal(101, 'ECOCASH', '077 400 0000')`),
+      /exceeds your available balance/,
+    )
+    const savedWithdrawal = await db.query(`
+      select fee_usd::text, payout_usd::text from public.withdrawal_requests where id = $1
+    `, [withdrawal.rows[0].id])
+    assert.deepEqual(savedWithdrawal.rows, [{ fee_usd: '0.50', payout_usd: '9.50' }])
     await assert.rejects(
       db.query(`update public.withdrawal_requests set status = 'paid' where id = $1`, [withdrawal.rows[0].id]),
       /Assign an active withdrawal agent/,

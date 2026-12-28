@@ -8,7 +8,7 @@ const directReferrals = Array.from({ length: 6 }, (_, index) =>
   `00000000-0000-0000-0000-00000000000${index + 2}`)
 const indirectReferral = '00000000-0000-0000-0000-000000000008'
 
-test('withdrawals require five direct referrals with at least $5 in confirmed deposits each', async () => {
+test('withdrawals do not require qualifying referrals and still reserve the available balance', async () => {
   const db = new PGlite()
   try {
     await db.exec(`
@@ -54,6 +54,7 @@ test('withdrawals require five direct referrals with at least $5 in confirmed de
       await db.exec(definition[0])
     }
     await db.exec(await readFile(new URL('../supabase/migrations/202611300001_withdrawal_referral_requirement.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202612280001_remove_withdrawal_referral_requirement.sql', import.meta.url), 'utf8'))
 
     await db.query(`insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5), ($6), ($7), ($8)`, [
       user, ...directReferrals, indirectReferral,
@@ -85,18 +86,6 @@ test('withdrawals require five direct referrals with at least $5 in confirmed de
 
     const initialCount = await db.query(`select public.get_my_qualifying_referral_count()::int as count`)
     assert.equal(initialCount.rows[0].count, 4)
-    await assert.rejects(
-      db.query(`select public.request_withdrawal(5, 'TRC20', $1)`, ['T'.repeat(20)]),
-      /You need 5 direct referrals/,
-    )
-
-    await db.query(`
-      update public.deposit_requests set status = 'confirmed'
-      where id = '10000000-0000-0000-0000-000000000005'
-    `)
-    const eligibleCount = await db.query(`select public.get_my_qualifying_referral_count()::int as count`)
-    assert.equal(eligibleCount.rows[0].count, 5)
-
     await assert.rejects(
       db.query(`select public.request_withdrawal(7, 'TRC20', $1)`, ['T'.repeat(20)]),
       /exceeds your available balance/,
