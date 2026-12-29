@@ -55,6 +55,7 @@ test('withdrawals do not require qualifying referrals and still reserve the avai
     }
     await db.exec(await readFile(new URL('../supabase/migrations/202611300001_withdrawal_referral_requirement.sql', import.meta.url), 'utf8'))
     await db.exec(await readFile(new URL('../supabase/migrations/202612280001_remove_withdrawal_referral_requirement.sql', import.meta.url), 'utf8'))
+    await db.exec(await readFile(new URL('../supabase/migrations/202612280002_lower_withdrawal_minimum.sql', import.meta.url), 'utf8'))
 
     await db.query(`insert into auth.users (id) values ($1), ($2), ($3), ($4), ($5), ($6), ($7), ($8)`, [
       user, ...directReferrals, indirectReferral,
@@ -87,13 +88,17 @@ test('withdrawals do not require qualifying referrals and still reserve the avai
     const initialCount = await db.query(`select public.get_my_qualifying_referral_count()::int as count`)
     assert.equal(initialCount.rows[0].count, 4)
     await assert.rejects(
+      db.query(`select public.request_withdrawal(1.99, 'TRC20', $1)`, ['T'.repeat(20)]),
+      /at least \$2\.00/,
+    )
+    await assert.rejects(
       db.query(`select public.request_withdrawal(7, 'TRC20', $1)`, ['T'.repeat(20)]),
       /exceeds your available balance/,
     )
-    const request = await db.query(`select public.request_withdrawal(5, 'TRC20', $1) as id`, ['T'.repeat(20)])
+    const request = await db.query(`select public.request_withdrawal(2, 'TRC20', $1) as id`, ['T'.repeat(20)])
     assert.ok(request.rows[0].id)
     const withdrawal = await db.query(`select status, fee_usd::text, payout_usd::text from public.withdrawal_requests`)
-    assert.deepEqual(withdrawal.rows, [{ status: 'pending', fee_usd: '0.25', payout_usd: '4.75' }])
+    assert.deepEqual(withdrawal.rows, [{ status: 'pending', fee_usd: '0.10', payout_usd: '1.90' }])
     await assert.rejects(
       db.query(`select public.request_withdrawal(5, 'TRC20', $1)`, ['T'.repeat(20)]),
       /exceeds your available balance/,

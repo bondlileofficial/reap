@@ -181,11 +181,7 @@ function AuthScreen({ message }) {
       const password = String(formData.get('password'))
       const displayName = String(formData.get('name') || '').trim()
       const submittedReferralCode = String(formData.get('referral_code') || '').trim().toUpperCase()
-      if (mode === 'sign-up' && !submittedReferralCode) {
-        setError('A referral code is required to create an account.')
-        return
-      }
-      if (mode === 'sign-up') {
+      if (mode === 'sign-up' && submittedReferralCode) {
         const { data: referralCodeIsValid, error: referralCheckError } = await supabase.rpc(
           'is_valid_referral_code',
           { p_referral_code: submittedReferralCode },
@@ -215,7 +211,7 @@ function AuthScreen({ message }) {
         const isDatabaseSignupError = mode === 'sign-up'
           && result.error.message.toLowerCase().includes('database error saving new user')
         setError(isDatabaseSignupError
-          ? 'We could not create your account. Check that the referral code is valid and try again. If the problem continues, contact support.'
+          ? 'We could not create your account. Please try again. If the problem continues, contact support.'
           : result.error.message)
       } else if (mode === 'sign-up' && !result.data.session) {
         setNotice('Check your email to confirm your account, then sign in.')
@@ -281,7 +277,7 @@ function AuthScreen({ message }) {
               <label>Name<input name="name" type="text" autoComplete="name" maxLength="80" required /></label>
             )}
             {mode === 'sign-up' && (
-              <label>Referral code (required)
+              <label>Referral code (optional)
                 <input
                   name="referral_code"
                   type="text"
@@ -289,12 +285,11 @@ function AuthScreen({ message }) {
                   maxLength="12"
                   value={referralCode}
                   onChange={(event) => setReferralCode(event.target.value.toUpperCase())}
-                  required
                 />
               </label>
             )}
             {mode === 'sign-up' && (
-              <p className="auth-description">Your name, email and phone number will be visible to your referral uplines up to three levels.</p>
+              <p className="auth-description">If you use a referral code, your name, email and phone number will be visible to your referral uplines up to three levels.</p>
             )}
             <label>Email<input name="email" type="email" autoComplete="email" required /></label>
             <label htmlFor="auth-password">Password</label>
@@ -1575,8 +1570,8 @@ function App() {
     }
 
     const amount = Number(withdrawalAmount)
-    if (!Number.isFinite(amount) || amount < 5) {
-      setWithdrawalError('Enter a withdrawal amount of at least $5.00.')
+    if (!Number.isFinite(amount) || amount < 2) {
+      setWithdrawalError('Enter a withdrawal amount of at least $2.00.')
       return
     }
     if (!withdrawalAddress.trim()) {
@@ -1593,7 +1588,7 @@ function App() {
       setWithdrawalBalanceLoading(true)
       const currentAvailableBalance = await refreshWalletRecords()
       if (amount > currentAvailableBalance) {
-        setWithdrawalError(`Enter an amount from $5.00 up to your available balance of $${currentAvailableBalance.toFixed(2)}.`)
+        setWithdrawalError(`Enter an amount from $2.00 up to your available balance of $${currentAvailableBalance.toFixed(2)}.`)
         return
       }
 
@@ -1669,9 +1664,9 @@ function App() {
   const availableBalance = databaseAvailableBalance ?? calculatedAvailableBalance
   const withdrawalFee = Math.round(Number(withdrawalAmount || 0) * 5) / 100
   const withdrawalPayout = Math.max(0, Number(withdrawalAmount || 0) - withdrawalFee)
-  const withdrawalSuggestions = [5, 10, 20, 50, 100]
+  const withdrawalSuggestions = [2, 5, 10, 20, 50, 100]
     .filter((amount) => amount <= availableBalance)
-  if (availableBalance >= 5 && !withdrawalSuggestions.includes(availableBalance)) {
+  if (availableBalance >= 2 && !withdrawalSuggestions.includes(availableBalance)) {
     withdrawalSuggestions.push(availableBalance)
   }
   const todayReward = ledgerEntries
@@ -2701,9 +2696,9 @@ function App() {
                   <p className="auth-error" role="alert">Your available balance could not be verified. Refresh the page and try again.</p>
                 ) : withdrawalBalanceLoading ? (
                   <p className="preview-modal-note">Checking your latest available balance…</p>
-                ) : availableBalance < 5 ? (
+                ) : availableBalance < 2 ? (
                   <div className="withdrawal-balance-explanation">
-                    <p className="preview-modal-note">Withdrawals start at $5.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
+                    <p className="preview-modal-note">Withdrawals start at $2.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
                     {reservedWithdrawals > 0 && (
                       <p className="preview-modal-note">
                         Your ${reservedWithdrawals.toFixed(2)} is reserved while your pending withdrawal request{withdrawalRequests.length === 1 ? ' is' : 's are'} being reviewed. It will be released if a request is rejected.
@@ -2716,7 +2711,7 @@ function App() {
                     <label>Amount to withdraw (USD)
                       <input
                         type="number"
-                        min="5"
+                        min="2"
                         max={availableBalance.toFixed(2)}
                         step="0.01"
                         value={withdrawalAmount}
@@ -2762,8 +2757,8 @@ function App() {
                       <span>5% fee <strong>−${withdrawalFee.toFixed(2)}</strong></span>
                       <span>Estimated payout <strong>${withdrawalPayout.toFixed(2)} {withdrawalNetwork === 'ECOCASH' ? 'USD via EcoCash' : 'USDT'}</strong></span>
                     </div>
-                    <p className="preview-modal-note">Minimum $5.00. The 5% fee is deducted from the requested amount. Requests are subject to review; payout is not automatic. {withdrawalNetwork === 'ECOCASH' ? 'A reviewer will assign a registered withdrawal agent to pay your EcoCash number.' : 'Check the network and wallet address carefully.'}</p>
-                    <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || withdrawalBusy || withdrawalBalanceLoading || !isWithdrawalWindowOpen || Number(withdrawalAmount) < 5 || Number(withdrawalAmount) > availableBalance}>
+                    <p className="preview-modal-note">Minimum $2.00. The 5% fee is deducted from the requested amount. Requests are subject to review; payout is not automatic. {withdrawalNetwork === 'ECOCASH' ? 'A reviewer will assign a registered withdrawal agent to pay your EcoCash number.' : 'Check the network and wallet address carefully.'}</p>
+                    <button className="primary-button wide" type="submit" disabled={!isSupabaseConfigured || withdrawalBusy || withdrawalBalanceLoading || !isWithdrawalWindowOpen || Number(withdrawalAmount) < 2 || Number(withdrawalAmount) > availableBalance}>
                       {withdrawalBusy ? 'Submitting…' : isWithdrawalWindowOpen ? 'Submit withdrawal request' : 'Available 9:00 AM–4:00 PM EAT'}
                     </button>
                   </form>

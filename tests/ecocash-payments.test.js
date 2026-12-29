@@ -72,6 +72,10 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
       new URL('../supabase/migrations/202612280001_remove_withdrawal_referral_requirement.sql', import.meta.url),
       'utf8',
     ))
+    await db.exec(await readFile(
+      new URL('../supabase/migrations/202612280002_lower_withdrawal_minimum.sql', import.meta.url),
+      'utf8',
+    ))
 
     await db.query(`select set_config('test.uid', $1, false)`, [user])
     await assert.rejects(
@@ -119,7 +123,7 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
     }])
 
     const withdrawal = await db.query(`
-      select public.request_withdrawal(10, 'ECOCASH', '077 400 0000') as id
+      select public.request_withdrawal(2, 'ECOCASH', '077 400 0000') as id
     `)
     await assert.rejects(
       db.query(`select public.request_withdrawal(101, 'ECOCASH', '077 400 0000')`),
@@ -128,7 +132,7 @@ test('reviewers manage EcoCash accounts and agents and assign EcoCash withdrawal
     const savedWithdrawal = await db.query(`
       select fee_usd::text, payout_usd::text from public.withdrawal_requests where id = $1
     `, [withdrawal.rows[0].id])
-    assert.deepEqual(savedWithdrawal.rows, [{ fee_usd: '0.50', payout_usd: '9.50' }])
+    assert.deepEqual(savedWithdrawal.rows, [{ fee_usd: '0.10', payout_usd: '1.90' }])
     await assert.rejects(
       db.query(`update public.withdrawal_requests set status = 'paid' where id = $1`, [withdrawal.rows[0].id]),
       /Assign an active withdrawal agent/,
