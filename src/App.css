@@ -370,6 +370,32 @@
   cursor: pointer;
 }
 
+.chat-delete-message {
+  margin-left: auto;
+  border: 0;
+  padding: 3px 4px;
+  background: transparent;
+  color: #a33535;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-delete-message:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.chat-moderation-cleanup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+
 .chat-receipt {
   display: block;
   margin-top: 6px;

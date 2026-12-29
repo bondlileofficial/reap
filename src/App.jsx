@@ -15,6 +15,7 @@ import { ActiveAds, ReviewerAds } from './ReviewerAds'
 import ReviewerPackages from './ReviewerPackages'
 import ReviewerReferrals from './ReviewerReferrals'
 import { pictureUrls } from './lib/profilePictures'
+import { pendingWithdrawals, withdrawalActivity } from './lib/withdrawalActivity'
 import './App.css'
 
 const tronDepositAddress = 'TL2Lv1QKRgswFNLJ9km6HzHMr8WaSsH3ij'
@@ -987,7 +988,7 @@ function App() {
           supabase.from('ledger_entries').select('entry_type, amount_usd, status, reference, created_at').eq('user_id', session.user.id).eq('status', 'confirmed').order('created_at', { ascending: false }),
           supabase.from('user_packages').select('id, status, starts_at, ends_at, plans(amount_usd, daily_task_limit, daily_reward_usd, active)').eq('user_id', session.user.id).order('created_at', { ascending: false }),
           supabase.rpc('get_my_task_progress'),
-          supabase.from('withdrawal_requests').select('id, amount_usd, status').eq('user_id', session.user.id).in('status', ['pending', 'processing']),
+          supabase.from('withdrawal_requests').select('id, amount_usd, status, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }),
           supabase.rpc('get_my_available_wallet_balance'),
           supabase.from('deposit_requests').select('id, amount_usd, status, created_at').eq('user_id', session.user.id).order('created_at', { ascending: false }),
         ])
@@ -1095,9 +1096,9 @@ function App() {
         .order('created_at', { ascending: false }),
       supabase
         .from('withdrawal_requests')
-        .select('id, amount_usd, status')
+        .select('id, amount_usd, status, created_at')
         .eq('user_id', userId)
-        .in('status', ['pending', 'processing']),
+        .order('created_at', { ascending: false }),
       supabase.rpc('get_my_available_wallet_balance'),
       supabase
         .from('user_packages')
@@ -1601,7 +1602,7 @@ function App() {
 
       setWithdrawalRequests((current) => [
         ...current,
-        { id: data, amount_usd: amount, status: 'pending' },
+        { id: data, amount_usd: amount, status: 'pending', created_at: new Date().toISOString() },
       ])
       setWithdrawalAmount('')
       try {
@@ -1657,8 +1658,8 @@ function App() {
     }
     return total
   }, 0)
-  const reservedWithdrawals = withdrawalRequests
-    .filter((request) => ['pending', 'processing'].includes(request.status))
+  const openWithdrawalRequests = pendingWithdrawals(withdrawalRequests)
+  const reservedWithdrawals = openWithdrawalRequests
     .reduce((total, request) => total + Number(request.amount_usd), 0)
   const calculatedAvailableBalance = Math.floor(Math.max(0, totalBalance - reservedWithdrawals) * 100) / 100
   const availableBalance = databaseAvailableBalance ?? calculatedAvailableBalance
@@ -1673,6 +1674,7 @@ function App() {
     .filter((entry) => entry.entry_type === 'task_reward' && entry.created_at?.slice(0, 10) === today)
     .reduce((total, entry) => total + Number(entry.amount_usd), 0)
   const walletActivity = [
+    ...withdrawalActivity(withdrawalRequests),
     ...depositRequests.map((request) => ({
       id: `deposit:${request.id}`,
       type: 'Deposit',
@@ -1980,7 +1982,7 @@ function App() {
                 </div>
                 <p className="balance-breakdown">
                   Total ${totalBalance.toFixed(2)}
-                  {reservedWithdrawals > 0 && <> · ${reservedWithdrawals.toFixed(2)} reserved for pending withdrawal{withdrawalRequests.length === 1 ? '' : 's'}</>}
+                  {reservedWithdrawals > 0 && <> · ${reservedWithdrawals.toFixed(2)} reserved for pending withdrawal{openWithdrawalRequests.length === 1 ? '' : 's'}</>}
                 </p>
                 <div className="balance-actions">
                   <button className="primary-button" onClick={() => openModal('deposit')}><Icon name="down" size={17} />Deposit</button>
@@ -2049,7 +2051,7 @@ function App() {
         {active !== 'Overview' && (
           <section className="placeholder-panel">
             {active === 'Support chat' ? (
-              <Chat key={`${userId}-${chatDestination?.id ?? ''}`} userId={userId} initialChannel={chatDestination?.channel} initialCustomerId={chatDestination?.customerId} />
+              <Chat key={`${userId}-${chatDestination?.id ?? ''}`} userId={userId} isReviewer={canReviewTransactions} initialChannel={chatDestination?.channel} initialCustomerId={chatDestination?.customerId} />
             ) : active === 'Tasks' ? (
               <section className="tasks-page">
                 <div className="review-page-heading">
@@ -2081,7 +2083,7 @@ function App() {
                   <div>
                     <p className="eyebrow">Your account</p>
                     <h2>Recent activity</h2>
-                    <p>Deposits and rewards from completed video tasks.</p>
+                    <p>Deposits, withdrawals and rewards.</p>
                   </div>
                   <button
                     className="secondary-button review-refresh"
@@ -2102,13 +2104,13 @@ function App() {
                       {walletActivity.map((item) => (
                         <tr key={item.id}>
                           <td>{item.type}</td>
-                          <td><strong>${item.amount.toFixed(2)}</strong></td>
+                          <td><strong>{item.type === 'Withdrawal' ? '−' : ''}${item.amount.toFixed(2)}</strong></td>
                           <td><span className={`wallet-status ${item.status.toLowerCase()}`}>{item.status}</span></td>
                           <td>{new Date(item.createdAt).toLocaleString()}</td>
                         </tr>
                       ))}
                       {!dataLoading && walletActivity.length === 0 && (
-                        <tr><td className="review-empty" colSpan="4">No deposits or task rewards yet.</td></tr>
+                        <tr><td className="review-empty" colSpan="4">No activity yet.</td></tr>
                       )}
                       {dataLoading && walletActivity.length === 0 && (
                         <tr><td className="review-empty" colSpan="4">Loading activity…</td></tr>
@@ -2135,7 +2137,7 @@ function App() {
                   <div>
                     <p className="eyebrow">Your account</p>
                     <h2>Wallet activity</h2>
-                    <p>Deposits, task rewards, referral rewards, and surprise bonuses.</p>
+                    <p>Deposits, withdrawals, task rewards, referral rewards, and surprise bonuses.</p>
                   </div>
                   <button
                     className="secondary-button review-refresh"
@@ -2156,13 +2158,13 @@ function App() {
                       {walletActivity.map((item) => (
                         <tr key={item.id}>
                           <td>{item.type}</td>
-                          <td><strong>${item.amount.toFixed(2)}</strong></td>
+                          <td><strong>{item.type === 'Withdrawal' ? '−' : ''}${item.amount.toFixed(2)}</strong></td>
                           <td><span className={`wallet-status ${item.status.toLowerCase()}`}>{item.status}</span></td>
                           <td>{new Date(item.createdAt).toLocaleString()}</td>
                         </tr>
                       ))}
                       {!dataLoading && walletActivity.length === 0 && (
-                        <tr><td className="review-empty" colSpan="4">No deposits or video earnings yet.</td></tr>
+                        <tr><td className="review-empty" colSpan="4">No activity yet.</td></tr>
                       )}
                       {dataLoading && walletActivity.length === 0 && (
                         <tr><td className="review-empty" colSpan="4">Loading wallet activity…</td></tr>
@@ -2701,7 +2703,7 @@ function App() {
                     <p className="preview-modal-note">Withdrawals start at $2.00. Your available balance is ${availableBalance.toFixed(2)}.</p>
                     {reservedWithdrawals > 0 && (
                       <p className="preview-modal-note">
-                        Your ${reservedWithdrawals.toFixed(2)} is reserved while your pending withdrawal request{withdrawalRequests.length === 1 ? ' is' : 's are'} being reviewed. It will be released if a request is rejected.
+                        Your ${reservedWithdrawals.toFixed(2)} is reserved while your pending withdrawal request{openWithdrawalRequests.length === 1 ? ' is' : 's are'} being reviewed. It will be released if a request is rejected.
                       </p>
                     )}
                   </div>

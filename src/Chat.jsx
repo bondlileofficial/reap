@@ -11,7 +11,7 @@ function errorMessage(error, fallback) {
   return typeof error?.message === 'string' ? error.message : fallback
 }
 
-export default function Chat({ userId, initialChannel = 'support', initialCustomerId = null }) {
+export default function Chat({ userId, isReviewer = false, initialChannel = 'support', initialCustomerId = null }) {
   const [access, setAccess] = useState(null)
   const [channel, setChannel] = useState(initialChannel)
   const [conversations, setConversations] = useState([])
@@ -29,6 +29,10 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pictureError, setPictureError] = useState('')
+  const [deletingId, setDeletingId] = useState('')
+  const [cleanupPaths, setCleanupPaths] = useState([])
+  const [cleanupBusy, setCleanupBusy] = useState(false)
+  const [cleanupError, setCleanupError] = useState('')
   const fileInput = useRef(null)
   const messageRequest = useRef(0)
   const messagesRef = useRef([])
@@ -75,8 +79,20 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     if (requestId !== messageRequest.current) return
     const newRows = [...(data ?? [])].reverse()
     const combined = older ? [...newRows, ...messagesRef.current] : [...messagesRef.current, ...newRows]
-    const rows = Array.from(new Map(combined.map((message) => [message.id, message])).values())
+    let rows = Array.from(new Map(combined.map((message) => [message.id, message])).values())
       .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+    if (channel === 'community' && rows.length) {
+      const existingIds = new Set()
+      for (let index = 0; index < rows.length; index += 100) {
+        const { data: existing, error: existingError } = await supabase.rpc('existing_community_message_ids', {
+          p_message_ids: rows.slice(index, index + 100).map((message) => message.id),
+        })
+        if (existingError) throw existingError
+        for (const item of existing ?? []) existingIds.add(item.message_id)
+      }
+      if (requestId !== messageRequest.current) return
+      rows = rows.filter((message) => existingIds.has(message.id))
+    }
     if (older || messagesRef.current.length === 0) setHasOlderMessages(newRows.length === 100)
     messagesRef.current = rows
     setMessages(rows)
@@ -146,6 +162,29 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
       document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [refreshAccess, refreshMessages, userId])
+
+  const refreshModeratedAttachments = useCallback(async () => {
+    const { data, error: requestError } = await supabase.rpc('pending_moderated_chat_attachments')
+    if (requestError) throw requestError
+    setCleanupPaths((data ?? []).map((item) => item.path))
+    setCleanupError('')
+  }, [])
+
+  useEffect(() => {
+    if (!supabase || !isReviewer || channel !== 'community') return undefined
+    let active = true
+    supabase.rpc('pending_moderated_chat_attachments').then(({ data, error: requestError }) => {
+      if (!active) return
+      if (requestError) setCleanupError(errorMessage(requestError, 'Could not check moderated attachments.'))
+      else {
+        setCleanupPaths((data ?? []).map((item) => item.path))
+        setCleanupError('')
+      }
+    }).catch((requestError) => {
+      if (active) setCleanupError(errorMessage(requestError, 'Could not check moderated attachments.'))
+    })
+    return () => { active = false }
+  }, [channel, isReviewer])
 
   useEffect(() => {
     if (stickToBottom.current && messageList.current) {
@@ -221,6 +260,45 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
       setError(errorMessage(requestError, 'Could not load older messages.'))
     } finally {
       setLoadingOlder(false)
+    }
+  }
+
+  async function cleanupModeratedAttachments(paths = cleanupPaths) {
+    setCleanupBusy(true)
+    setCleanupError('')
+    try {
+      if (paths.length) {
+        const { error: removeError } = await supabase.storage.from('chat-attachments').remove(paths)
+        if (removeError) throw removeError
+      }
+      await refreshModeratedAttachments()
+    } catch (requestError) {
+      try { await refreshModeratedAttachments() } catch { setCleanupPaths(paths) }
+      setCleanupError(`Could not remove moderated attachments: ${errorMessage(requestError, 'Try again.')}`)
+    } finally {
+      setCleanupBusy(false)
+    }
+  }
+
+  async function deleteCommunityMessage(message) {
+    if (!window.confirm('Delete this community message for everyone?')) return
+    setDeletingId(message.id)
+    setError('')
+    try {
+      const { data: attachmentPath, error: requestError } = await supabase.rpc('delete_community_message', {
+        p_message_id: message.id,
+      })
+      if (requestError) throw requestError
+      messageRequest.current++
+      messagesRef.current = messagesRef.current.filter((item) => item.id !== message.id)
+      setMessages(messagesRef.current)
+      setViewingFile(null)
+      window.dispatchEvent(new Event('reap:notifications-changed'))
+      if (attachmentPath) await cleanupModeratedAttachments([attachmentPath])
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Could not delete the community message.'))
+    } finally {
+      setDeletingId('')
     }
   }
 
@@ -309,13 +387,20 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
     <section className="chat-page">
       <div className="chat-tabs" aria-label="Chat channels">
         {['support', 'community'].map((value) => (
-          <button key={value} type="button" disabled={busy} className={channel === value ? 'chat-tab selected' : 'chat-tab'}
+          <button key={value} type="button" disabled={busy || Boolean(deletingId)} className={channel === value ? 'chat-tab selected' : 'chat-tab'}
             onClick={() => { if (channel !== value) { resetConversation(); setChannel(value) } }}
             aria-pressed={channel === value}>{value === 'support' ? 'Support chat' : 'Community'}</button>
         ))}
       </div>
       {error && <p className="auth-error" role="alert">{error}</p>}
       {pictureError && <p className="auth-error" role="alert">{pictureError}</p>}
+      {isReviewer && channel === 'community' && cleanupError && <p className="auth-error" role="alert">{cleanupError}</p>}
+      {isReviewer && channel === 'community' && (cleanupPaths.length > 0 || cleanupError) && (
+        <div className="chat-moderation-cleanup">
+          <span>{cleanupPaths.length > 0 ? `${cleanupPaths.length} moderated attachment${cleanupPaths.length === 1 ? '' : 's'} awaiting cleanup.` : 'Moderated attachment cleanup needs checking.'}</span>
+          <button className="secondary-button" type="button" disabled={cleanupBusy} onClick={() => cleanupModeratedAttachments()}>{cleanupBusy ? 'Cleaning…' : cleanupPaths.length ? 'Retry cleanup' : 'Check cleanup'}</button>
+        </div>
+      )}
       {!('IntersectionObserver' in window) && <p className="auth-error" role="alert">Your browser cannot track message read receipts. Please update your browser.</p>}
       {loading && !access ? <p>Loading chat…</p> : access && (
         <div className="chat-layout">
@@ -368,6 +453,11 @@ export default function Chat({ userId, initialChannel = 'support', initialCustom
                       <div className="chat-message-meta">
                         {communityPictures[message.id] && <img className="chat-profile-picture" src={communityPictures[message.id]} alt="" />}
                         <strong>{message.is_mine ? 'You' : message.sender_label}</strong><time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
+                        {isReviewer && channel === 'community' && (
+                          <button className="chat-delete-message" type="button" disabled={Boolean(deletingId)} onClick={() => deleteCommunityMessage(message)} aria-label={`Delete message from ${message.is_mine ? 'you' : message.sender_label}`}>
+                            {deletingId === message.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        )}
                       </div>
                       {message.body && <p>{message.body}</p>}
                       {message.attachment_path && <button className="chat-attachment" type="button" onClick={() => openAttachment(message)}>{message.attachment_name || 'View attachment'}</button>}
