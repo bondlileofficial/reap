@@ -1,6 +1,112 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 
+const activityTypes = [
+  ['deposits', 'Deposits'],
+  ['tasks', 'Completed tasks'],
+  ['withdrawals', 'Withdrawals'],
+  ['referrals', 'Referrals'],
+]
+const activityPageSize = 25
+
+function AccountActivity({ user, onClose }) {
+  const [kind, setKind] = useState('deposits')
+  const [offset, setOffset] = useState(0)
+  const [revision, setRevision] = useState(0)
+  const [activity, setActivity] = useState({ items: [], has_more: false })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    supabase.rpc('get_reviewer_account_activity', {
+      p_user_id: user.user_id,
+      p_kind: kind,
+      p_offset: offset,
+      p_limit: activityPageSize,
+    }).then(({ data, error: requestError }) => {
+      if (!active) return
+      if (requestError) setError(requestError.message || 'Could not load account activity.')
+      else setActivity(data ?? { items: [], has_more: false })
+      setLoading(false)
+    }).catch((requestError) => {
+      if (!active) return
+      setError(requestError.message || 'Could not load account activity.')
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [user.user_id, kind, offset, revision])
+
+  function changePage(nextOffset) {
+    setError('')
+    setLoading(true)
+    setOffset(nextOffset)
+  }
+
+  function selectKind(nextKind) {
+    if (kind === nextKind) return
+    setError('')
+    setLoading(true)
+    setOffset(0)
+    setKind(nextKind)
+  }
+
+  return (
+    <section className="review-referrals ad-manager">
+      <div className="ecocash-management-heading">
+        <div>
+          <p className="eyebrow">Account activity</p>
+          <h2>{user.display_name || 'Name not provided'}</h2>
+          <p>{user.email}</p>
+        </div>
+        <button className="secondary-button review-refresh" type="button" onClick={onClose}>Back to users</button>
+      </div>
+      <div className="review-activity-tabs" role="group" aria-label="Account activity type">
+        {activityTypes.map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={kind === value} onClick={() => selectKind(value)}>{label}</button>
+        ))}
+        <button type="button" disabled={loading} onClick={() => { setError(''); setLoading(true); setRevision((value) => value + 1) }}>Refresh</button>
+      </div>
+      {error && <p className="auth-error" role="alert">{error}</p>}
+      {loading ? <p className="review-empty" role="status">Loading activity…</p> : error ? (
+        <button className="secondary-button" type="button" onClick={() => { setError(''); setLoading(true); setRevision((value) => value + 1) }}>Retry</button>
+      ) : activity.items.length === 0 ? <p className="review-empty">No {activityTypes.find(([value]) => value === kind)[1].toLowerCase()} found.</p> : (
+        <div className="review-table-wrap">
+          <table className="review-table review-activity-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                {kind === 'deposits' && <><th>Amount</th><th>Network</th><th>Status</th></>}
+                {kind === 'tasks' && <><th>Task</th><th>Reward</th></>}
+                {kind === 'withdrawals' && <><th>Amount</th><th>Fee</th><th>Payout</th><th>Network and destination</th><th>Status</th></>}
+                {kind === 'referrals' && <><th>Account</th><th>Level</th></>}
+              </tr>
+            </thead>
+            <tbody>
+              {activity.items.map((item) => (
+                <tr key={item.id}>
+                  <td>{new Date(item.completed_at || item.created_at).toLocaleString()}</td>
+                  {kind === 'deposits' && <><td>${Number(item.amount_usd).toFixed(2)} {item.asset}</td><td>{item.network}</td><td>{item.status}</td></>}
+                  {kind === 'tasks' && <><td>{item.title}</td><td>{item.reward_usd == null ? 'Not available' : `$${Number(item.reward_usd).toFixed(6)}`}</td></>}
+                  {kind === 'withdrawals' && <><td>${Number(item.amount_usd).toFixed(2)}</td><td>${Number(item.fee_usd).toFixed(2)}</td><td>${Number(item.payout_usd).toFixed(2)} {item.asset}</td><td>{item.network}<span className="review-secondary">{item.destination_address}</span></td><td>{item.status}</td></>}
+                  {kind === 'referrals' && <><td><strong>{item.display_name || 'Name not provided'}</strong><span className="review-secondary">{item.email}</span></td><td>Level {item.level}</td></>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!loading && !error && (offset > 0 || activity.has_more) && (
+        <div className="review-activity-pagination">
+          <button className="secondary-button" type="button" disabled={offset === 0} onClick={() => changePage(Math.max(0, offset - activityPageSize))}>Previous</button>
+          <span>Page {Math.floor(offset / activityPageSize) + 1}</span>
+          <button className="secondary-button" type="button" disabled={!activity.has_more} onClick={() => changePage(offset + activityPageSize)}>Next</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function ReviewerReferrals() {
   const [users, setUsers] = useState([])
   const [search, setSearch] = useState('')
@@ -11,6 +117,7 @@ export default function ReviewerReferrals() {
   const [freezeBusyUserId, setFreezeBusyUserId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [activityUser, setActivityUser] = useState(null)
 
   async function loadUsers() {
     setLoading(true)
@@ -109,6 +216,8 @@ export default function ReviewerReferrals() {
     user.referrer_code,
   ].some((value) => String(value ?? '').toLowerCase().includes(normalizedSearch)))
 
+  if (activityUser) return <AccountActivity key={activityUser.user_id} user={activityUser} onClose={() => setActivityUser(null)} />
+
   return (
     <section className="review-referrals ad-manager">
       <div className="ecocash-management-heading">
@@ -132,6 +241,7 @@ export default function ReviewerReferrals() {
           <thead>
             <tr>
               <th>User</th>
+              <th>Activity</th>
               <th>Contact</th>
               <th>Referral code</th>
               <th>Current referrer</th>
@@ -149,6 +259,7 @@ export default function ReviewerReferrals() {
               return (
                 <tr key={user.user_id}>
                   <td><strong>{user.display_name || 'Name not provided'}</strong><span className="review-secondary">{user.email}</span></td>
+                  <td><button className="secondary-button" type="button" onClick={() => setActivityUser(user)}>View activity</button></td>
                   <td>{user.phone_number || 'Not provided'}</td>
                   <td>{user.referral_code}</td>
                   <td>{user.referrer_name || (user.referred_by ? 'Name not provided' : 'No referrer')}<span className="review-secondary">{user.referrer_email || ''}</span></td>
@@ -186,7 +297,7 @@ export default function ReviewerReferrals() {
                 </tr>
               )
             })}
-            {!loading && visibleUsers.length === 0 && <tr><td colSpan="9" className="review-empty">{users.length ? 'No users match this search.' : 'No user accounts found.'}</td></tr>}
+            {!loading && visibleUsers.length === 0 && <tr><td colSpan="10" className="review-empty">{users.length ? 'No users match this search.' : 'No user accounts found.'}</td></tr>}
           </tbody>
         </table>
       </div>

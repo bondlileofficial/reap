@@ -103,3 +103,56 @@ test('reviewers can list users and safely reassign referral relationships', asyn
     await db.close()
   }
 })
+
+test('reviewer account activity is authorized, isolated, and paginated', async () => {
+  const db = new PGlite()
+  const [account, referral, indirect, other, deposit, task, completion, withdrawal, thirdLevel, fourthLevel, unfinished] = Array.from({ length: 11 }, (_, index) =>
+    `10000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`)
+  try {
+    await db.exec(`
+      create role anon; create role authenticated;
+      create schema auth;
+      create table auth.users (id uuid primary key, email text);
+      create function public.is_transaction_reviewer() returns boolean language sql stable as $$ select coalesce(current_setting('test.reviewer', true) = 'yes', false) $$;
+      create table public.profiles (id uuid primary key, display_name text, referred_by uuid, created_at timestamptz not null default now());
+      create table public.deposit_requests (id uuid primary key, user_id uuid, amount_usd numeric, asset text, network text, status text, created_at timestamptz not null default now());
+      create table public.withdrawal_requests (id uuid primary key, user_id uuid, amount_usd numeric, fee_usd numeric, payout_usd numeric, asset text, network text, status text, destination_address text, created_at timestamptz not null default now());
+      create table public.tasks (id uuid primary key, title text);
+      create table public.task_completions (id uuid primary key, user_id uuid, task_id uuid, status text, created_at timestamptz not null default now(), completed_at timestamptz);
+      create table public.ledger_entries (user_id uuid, reference text, entry_type text, status text, amount_usd numeric);
+      insert into auth.users values ('${account}', 'account@example.test'), ('${referral}', 'referral@example.test'), ('${indirect}', 'indirect@example.test'), ('${other}', 'other@example.test'), ('${thirdLevel}', 'third@example.test'), ('${fourthLevel}', 'fourth@example.test');
+      insert into public.profiles (id, display_name, referred_by) values ('${account}', 'Account', null), ('${referral}', 'Referral', '${account}'), ('${indirect}', 'Indirect', '${referral}'), ('${other}', 'Other', null), ('${thirdLevel}', 'Third', '${indirect}'), ('${fourthLevel}', 'Fourth', '${thirdLevel}');
+      insert into public.deposit_requests (id, user_id, amount_usd, asset, network, status) values ('${deposit}', '${account}', 7, 'USDT', 'TRC20', 'confirmed');
+      insert into public.withdrawal_requests (id, user_id, amount_usd, fee_usd, payout_usd, asset, network, status, destination_address) values ('${withdrawal}', '${account}', 2, 0.1, 1.9, 'USD', 'ECOCASH', 'pending', '0771234567');
+      insert into public.tasks values ('${task}', 'Video task');
+      insert into public.task_completions (id, user_id, task_id, status, completed_at) values ('${completion}', '${account}', '${task}', 'approved', now());
+      insert into public.task_completions (id, user_id, task_id, status) values ('${unfinished}', '${account}', '${task}', 'pending');
+      insert into public.ledger_entries values ('${account}', 'task_completion:${completion}', 'task_reward', 'confirmed', 0.25);
+    `)
+    await db.exec(await readFile(new URL('../supabase/migrations/202612290001_reviewer_account_activity.sql', import.meta.url), 'utf8'))
+    await assert.rejects(db.query('select public.get_reviewer_account_activity($1, $2)', [account, 'deposits']), /Reviewer access/)
+    assert.equal((await db.query("select has_function_privilege('anon', 'public.get_reviewer_account_activity(uuid,text,integer,integer)', 'execute') as allowed")).rows[0].allowed, false)
+    await db.exec("select set_config('test.reviewer', 'yes', false)")
+    const activity = async (userId, kind, offset = 0, limit = 25) => (await db.query('select public.get_reviewer_account_activity($1, $2, $3, $4) as result', [userId, kind, offset, limit])).rows[0].result
+    assert.equal((await activity(account, 'deposits')).items[0].amount_usd, 7)
+    const completedTasks = await activity(account, 'tasks')
+    assert.equal(completedTasks.items.length, 1)
+    assert.equal(completedTasks.items[0].reward_usd, 0.25)
+    assert.equal((await activity(account, 'withdrawals')).items[0].payout_usd, 1.9)
+    assert.deepEqual((await activity(other, 'deposits')).items, [])
+    assert.deepEqual((await activity(other, 'tasks')).items, [])
+    assert.deepEqual((await activity(other, 'withdrawals')).items, [])
+    assert.deepEqual((await activity(other, 'referrals')).items, [])
+    const firstPage = await activity(account, 'referrals', 0, 1)
+    const secondPage = await activity(account, 'referrals', 1, 1)
+    const thirdPage = await activity(account, 'referrals', 2, 1)
+    assert.equal(firstPage.has_more, true)
+    assert.equal(secondPage.has_more, true)
+    assert.equal(thirdPage.has_more, false)
+    assert.deepEqual([firstPage.items[0].level, secondPage.items[0].level, thirdPage.items[0].level].sort(), [1, 2, 3])
+    await assert.rejects(activity(account, 'invalid'), /valid activity type/)
+    await assert.rejects(activity(account, 'tasks', 0, 51), /Invalid activity page/)
+  } finally {
+    await db.close()
+  }
+})
